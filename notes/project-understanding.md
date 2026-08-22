@@ -292,6 +292,7 @@ dazzler 流水线（overlap/orient/merge 及外部 LAshow/daligner）也已废�
 
 | 文档 | 服务对象 |
 | :--- | :--- |
+| `pgr.md` | 上游基础库与基础设施参考（fmt/fq::qual/pairs/kmer/nt/ds/paf/loc/bgzf/io/par/sys 模块 → API → anchr 使用点映射，2026-08-23 新增） |
 | `bbtools.md` | fq/asm 主参考（tadpole/bbduk/bbmap/clumpify 等） |
 | `bcalm.md` | `asm unitig` 移植来源 |
 | `canu.md` / `celera.md` | `asm olc` 参考 |
