@@ -67,5 +67,9 @@ harness = false
 name = "asm_map_benchmark"
 harness = false
 
+[[bench]]
+name = "multik_benchmark"
+harness = false
+
 [profile.release]
 lto = true

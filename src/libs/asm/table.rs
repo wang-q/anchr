@@ -412,31 +412,14 @@ impl RefineTable {
         self.locate(q).map(|r| self.table.counts[r]).unwrap_or(0)
     }
 
-    /// Row and count of an oriented k-mer's canonical form (None when
-    /// absent from the table): like [`Self::get_count`] but also reports
-    /// the packed-table row, so classification can link neighbouring
-    /// vertices without a second lookup.
-    pub(crate) fn find_row(&self, kmer: &Kmer) -> Option<(usize, u32)> {
+    /// Row and count of an already-canonicalized k-mer (None when absent):
+    /// skips the forward/rc canonicalization that `get_count` performs, for
+    /// callers that maintain both strands in lockstep (the DFA
+    /// classification probes: `Kmer::canonical()` rebuilds the rc base by
+    /// base, O(k), and this pass runs per solid k-mer per master).
+    pub(crate) fn find_row_canonical(&self, kmer: &Kmer) -> Option<(usize, u32)> {
         let kb = self.table.key_bytes();
-        let mut qbuf = [0u8; key::Kmer::MAX_K / 4];
-        if self.table.k.is_multiple_of(4) {
-            let fw = kmer.0.to_bytes();
-            let mut rc = [0u8; key::Kmer::MAX_K / 4];
-            for i in 0..kb {
-                rc[kb - 1 - i] = REVCOMP_BYTE[fw[i] as usize];
-            }
-            let half = kb.div_ceil(2);
-            let canon: &[u8] = if fw[..half] <= rc[..half] {
-                fw
-            } else {
-                &rc[..kb]
-            };
-            qbuf[..kb].copy_from_slice(canon);
-        } else {
-            let canon = kmer.canonical();
-            qbuf[..kb].copy_from_slice(canon.0.to_bytes());
-        }
-        let q = &qbuf[..kb];
+        let q = &kmer.0.to_bytes()[..kb];
         self.locate(q).map(|r| (r, self.table.counts[r]))
     }
 
@@ -861,7 +844,7 @@ mod tests {
             probe.push_right(base_code(b));
         }
         assert_eq!(table.get_count(&probe), 0);
-        assert_eq!(table.find_row(&probe), None);
+        assert_eq!(table.find_row_canonical(&probe), None);
         assert!(table.sorted_entries().is_empty());
         assert!(table.solid_entries(1).is_empty());
         assert!(table.solid_row_ranks(1).is_empty());

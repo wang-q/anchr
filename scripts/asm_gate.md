@@ -10,10 +10,15 @@
 G37 `MRX40P000` 整组 `asm multik --all-masters auto`（参考 580 kb、40×，
 几秒 / <1 GB）。multik 确定性：同参数输出逐字节一致。
 
-- golden-md5 `1dc52b1f4d1c989eb6497be07c0eacb0`
-- count = 2745
+- golden-md5 `f566e894f8b9c0aab5b4510dfe113d6b`
+- count = 2890
 - N50 = 37655
-- total = 5936843
+- total = 5951452
+
+> 2026-08-23 复捕：golden 曾因 2026-08-21/22 的 multik 改动（边界检查
+> fdf49b1、is_junction 重构 e42d386）过期而未同步；同日 multik 性能
+> 优化（dfa 双窗口 / link is_solid / prog 度数重算 / probe_stats 条件化）
+> 输出与复捕值逐字节一致（criterion Lambda 645→569 ms，-11.4%）。
 
 复捕：`bash scripts/asm-gate.sh smoke --write`（先把本文件 golden-md5 更新为现产物的 md5）。
 
@@ -27,9 +32,9 @@ mis 不在此层判定（单组 mis 属预期，由多组 anchor 投票消解）
 
 | dataset | stage | count | N50 | total(bp) | 说明 |
 | ------- | ----- | ----: | --: | --------: | ---- |
-| G37    | multik(unitigs_all) | 2745 | 37655 | 5936843 | 与 smoke 同源 |
+| G37    | multik(unitigs_all) | 2890 | 37655 | 5951452 | 与 smoke 同源 |
 | G37    | olc+extend (final) | 34 | 81699 | 587581 | 近整环 |
-| MG1655 | multik(unitigs_all) | 8562 | 40990 | 46221276 | 参考 4.6 Mb |
+| MG1655 | multik(unitigs_all) | 8786 | 40990 | 46239657 | 参考 4.6 Mb |
 | MG1655 | olc+extend (final) | 275 | 58128 | 4635367 | ~参考大小 |
 
 ## full (L3)

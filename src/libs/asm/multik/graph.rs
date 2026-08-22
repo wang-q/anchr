@@ -439,14 +439,10 @@ pub(crate) fn progressive_filter(
     let mut dropped: Vec<Unitig> = Vec::new();
     let mut dropped_branch: Vec<bool> = Vec::new();
     let mut t = 1.1f32;
-    while t < cutoff_cap && !unitigs.is_empty() {
-        // Main-path protection: unitigs on a unique chain (both ends have
-        // <= 1 link) are kept regardless of coverage — coverage fluctuates
-        // within one genome and a raw `cov < cutoff` rule would delete the
-        // main path's lower-covered segments (max_abundance is often set by
-        // a repeated region). Only branching junctions and isolated nodes
-        // are pruned by abundance.
-        let n = unitigs.len();
+    // Link degrees only change when unitigs are removed, so compute them
+    // once here and again after each removal — the no-op cutoff climbs
+    // (usually the majority of the ~25 iterations) skip the O(E) scan.
+    fn link_degrees(links: &[Vec<Link>], n: usize) -> [Vec<usize>; 4] {
         let mut out_begin = vec![0usize; n];
         let mut out_end = vec![0usize; n];
         let mut in_begin = vec![0usize; n];
@@ -462,6 +458,17 @@ pub(crate) fn progressive_filter(
                 }
             }
         }
+        [out_begin, out_end, in_begin, in_end]
+    }
+    let mut deg = link_degrees(links, unitigs.len());
+    while t < cutoff_cap && !unitigs.is_empty() {
+        // Main-path protection: unitigs on a unique chain (both ends have
+        // <= 1 link) are kept regardless of coverage — coverage fluctuates
+        // within one genome and a raw `cov < cutoff` rule would delete the
+        // main path's lower-covered segments (max_abundance is often set by
+        // a repeated region). Only branching junctions and isolated nodes
+        // are pruned by abundance.
+        let [out_begin, out_end, in_begin, in_end] = &deg;
         let keep: Vec<bool> = unitigs
             .iter()
             .enumerate()
@@ -493,6 +500,7 @@ pub(crate) fn progressive_filter(
         // recompacts every round); chimeric junctions possibly fused here
         // are cut back by `split_by_bridge` right after this filter.
         recompact_graph(unitigs, links, branch, k_build, repeat, repeat_k, true);
+        deg = link_degrees(links, unitigs.len());
         if std::env::var_os("ANCHR_MULTIK_TRACE_DIR").is_some() {
             let dir = std::env::var("ANCHR_MULTIK_TRACE_DIR").unwrap();
             use std::io::Write;
@@ -680,8 +688,10 @@ fn probe_stats(unitigs: &[Unitig], table: &RefineTable, window_len: usize) -> Ve
             let mut tip_left: Vec<u32> = Vec::new();
             let mut tip_right: Vec<u32> = Vec::new();
             let right_cut = n.saturating_sub(SPAN);
-            // TEMP DEBUG: raw junction-end windows (before sorting) for the
-            // run-structure dump below.
+            // TEMP DEBUG (end-multiplicity gate investigation): the
+            // junction-end run-structure dump is only collected when
+            // ANCHR_MULTIK_DEBUG is set, so the hot path pays nothing.
+            let debug = std::env::var_os("ANCHR_MULTIK_DEBUG").is_some();
             let mut dbg_left: Vec<u32> = Vec::new();
             let mut dbg_right: Vec<u32> = Vec::new();
             let mut km = RollCanon::new(window_len, &u.bases);
@@ -696,17 +706,19 @@ fn probe_stats(unitigs: &[Unitig], table: &RefineTable, window_len: usize) -> Ve
                 if p < TIP {
                     tip_left.push(c);
                 }
-                if p < 400 {
-                    dbg_left.push(c);
-                }
                 if p + window_len > right_cut {
                     right.push(c);
                 }
                 if p + window_len > n.saturating_sub(TIP) {
                     tip_right.push(c);
                 }
-                if p + window_len > n.saturating_sub(400) {
-                    dbg_right.push(c);
+                if debug {
+                    if p < 400 {
+                        dbg_left.push(c);
+                    }
+                    if p + window_len > n.saturating_sub(400) {
+                        dbg_right.push(c);
+                    }
                 }
                 counts.push(c);
             }
@@ -715,7 +727,7 @@ fn probe_stats(unitigs: &[Unitig], table: &RefineTable, window_len: usize) -> Ve
             // TEMP DEBUG: dump the junction-end run structure so a
             // mid-distance repeat bridge (coverage ~1.4x, below REPEAT_RATIO)
             // can be separated from noise runs.
-            if std::env::var_os("ANCHR_MULTIK_DEBUG").is_some() && n >= 3000 {
+            if debug && n >= 3000 {
                 let best_run = |w: &[u32], ratio: f32| -> usize {
                     let thr = ((median as f32 * ratio).ceil() as u32).max(2);
                     let mut best = 0usize;

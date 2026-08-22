@@ -51,3 +51,53 @@ O(minimizer 数) 与 k 无关），且图简化操作 **unitig 节点**（随轮
    O(总长)，或利用 DFA 状态；
 3. **轮数裁剪**：auto 6 轮可减（如 21,61,121 三轮），大步长短 unitig 已
    有"跳过验证"保护（设计 §4.5）。
+
+## 2026-08-23 更新：profiling 与四项落地优化
+
+> 基准：`benches/multik_benchmark.rs`（Lambda 20k reads, k 31..81, -p 4,
+> criterion）；G37 MRX40P000 `--all-masters auto -p 8`（perf cycles）；
+> MG1655 MRX40P000 同参（wall/RSS）。
+
+**profiling 修正了旧结论**：当前瓶颈**不是** `remove_unsupported`
+（仅 ~3.7%）——它已是 `RollCanon` 滚动窗口 + `get_count_canonical`
+（无 canonical 重算）。真正的旧热点是 **DFA `count_in`/`count_out` 的
+`find_row` 每次对扩展 k-mer 做完整 canonical（pgr `Kmer::canonical()`
+O(k) rc 重建 + to_bytes），占全流程 ~13.6% CPU**（8 个 pass0 累积）。
+
+**落地优化（输出与基线逐字节一致，443 测试全绿、L1/L2 门禁通过）**：
+
+1. **dfa 双窗口 canonical**：`count_in`/`count_out` 维护 km 的 rc 在
+   锁步（count_in 扩展 = fw push_left + rc push_right，count_out 反之），
+   扩展的 canonical 形式一次字节比较；新增
+   `RefineTable::find_row_canonical` 跳过 canonical 重算（旧 `find_row`
+   删除）。这是最大单项（消除 canonical ~13.6%）。
+2. **link 验证短路**：round 里 bridge k-mer 查表改用 `view.is_solid`
+   （先 canonical 化一次，reads 表命中即短路，跳过 unitig 表二次查询）。
+3. **progressive_filter 度数重算**：O(E) 度数只在删除后重算；无删除的
+   cutoff 爬升迭代（约 25 次中的多数）跳过。
+4. **probe_stats TEMP DEBUG 条件化**：junction-end run dump 的窗口收集
+   移到 `ANCHR_MULTIK_DEBUG` 下（08-20 嵌合调查残留，普通路径零开销）。
+
+**量化**：
+
+| 基准 | 优化前 | 优化后 |
+| :--- | ---: | ---: |
+| Lambda criterion（ms） | 645.5 | **568.6（-11.4%）** |
+| G37 全流程 CPU cycles | 197.2G | **181.6G（-7.9%）** |
+| G37 wall（-p 8，并行瓶颈） | ~6.4 s | ~6.5 s（持平） |
+| MG1655 单组 wall（-p 16）/ RSS | — | 2:06 / 13.1 GB |
+
+**当前热点（2026-08-23，G37 全流程）**：supermer 计数 ~19%
+（emit_span + build_impl）、radix_sort ~17%（含 unitig 表
+`build_direct_slices` 每轮重建）、`locate` ~13.5%、`probe_stats` ~7.2%
+（每 unitig 全窗口计数 + 排序取 median/分位）、count_in/out ~10%。
+
+**剩余优化方向（按收益排序）**：
+1. **计数复用**仍是最大头（supermer + radix 共 ~36%）：reads 表按 k
+   递增增量计数，或 unitig 表（`build_direct_slices`）在 unitigs 未变时
+   复用——实现复杂、需保持字节级确定性；
+2. **probe_stats 提速**（~7%）：每 unitig 的 counts Vec 全量排序取
+   median/95 分位可换 selection/histogram；且 `probe_stats` 在
+   `recompact_graph`/`merge_chains` 重复计算（unitigs 未变时可复用）；
+3. **remove_unsupported**（~3.7%）与 split_by_bridge（~2%）已接近
+   单窗口成本下限，进一步需批量查询接口。

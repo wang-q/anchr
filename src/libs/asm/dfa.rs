@@ -213,10 +213,21 @@ fn count_in(table: &RefineTable, km: &Kmer, threshold: u32) -> (u8, u8, Option<u
     let mut n = 0u8;
     let mut base = 0u8;
     let mut row = None;
+    // `km` is canonical: keep its reverse complement in lockstep so each
+    // extension's canonical form is a byte compare instead of a full rc
+    // rebuild (`Kmer::canonical()` is O(k) per probe).
+    let rc = km.rc();
     for b in 0..4u8 {
-        let mut q = *km;
-        q.push_left(b);
-        if let Some((r, c)) = table.find_row(&q) {
+        let mut fw = *km;
+        fw.push_left(b);
+        let mut rc_q = rc;
+        rc_q.push_right(3 - b);
+        let q = if fw.cmp_bases(&rc_q) != std::cmp::Ordering::Greater {
+            fw
+        } else {
+            rc_q
+        };
+        if let Some((r, c)) = table.find_row_canonical(&q) {
             if c >= threshold {
                 n += 1;
                 base = b;
@@ -233,10 +244,18 @@ fn count_out(table: &RefineTable, km: &Kmer, threshold: u32) -> (u8, u8, Option<
     let mut n = 0u8;
     let mut base = 0u8;
     let mut row = None;
+    let rc = km.rc();
     for b in 0..4u8 {
-        let mut q = *km;
-        q.push_right(b);
-        if let Some((r, c)) = table.find_row(&q) {
+        let mut fw = *km;
+        fw.push_right(b);
+        let mut rc_q = rc;
+        rc_q.push_left(3 - b);
+        let q = if fw.cmp_bases(&rc_q) != std::cmp::Ordering::Greater {
+            fw
+        } else {
+            rc_q
+        };
+        if let Some((r, c)) = table.find_row_canonical(&q) {
             if c >= threshold {
                 n += 1;
                 base = b;

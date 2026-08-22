@@ -255,7 +255,8 @@ impl Master {
                 if u.bases.len() < k - 1 || v.bases.len() < k - 1 {
                     return true;
                 }
-                bridge_kmer(u, v, l, k, k0).is_some_and(|km| view.count(&km) >= threshold)
+                bridge_kmer(u, v, l, k, k0)
+                    .is_some_and(|km| view.is_solid(&km.canonical(), threshold))
             });
         }
         let t2 = std::time::Instant::now();

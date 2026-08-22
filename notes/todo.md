@@ -49,8 +49,10 @@
   （`megahit.md` §8、`skesa.md` §7.2）、SAM 内存化评估（`asm-olc.md` §14.6）；
 - multik `--parallel` 扩展性复测、`--min-count-extend` 调参
   （`asm-multik.md` §7）；
-- multik 性能：计数复用 / remove_unsupported 查表化 / 轮数裁剪
-  （`benchmarks/multik-complexity.md`）；
+- multik 性能：计数复用（supermer+radix 仍 ~36%，最大头）/
+  probe_stats 去重与 selection（~7%）——2026-08-23 已落地 dfa 双窗口
+  canonical、link is_solid 短路、prog 度数重算、probe_stats 条件化
+  （Lambda -11.4%，见 `benchmarks/multik-complexity.md` 2026-08-23 节）；
 - multik 防 misassembly：bridge 探针长度/阈值调参、<500 bp 碎片输出策略
   （`asm-multik.md` §9）；
 - `asm cns` contain 吸收（`asm-olc.md` §14.3-3/§S3：列投票去冗余同时保留
@@ -65,5 +67,6 @@
 
 - golden 数据体积：`tests/bbtools/Lambda/` 约 13 MB，可考虑外部数据源或
   生成脚本；
-- 外部工具链依赖：流程命令强依赖 dazzler/hnsm（PATH），测试缺失时跳过
-  可能掩盖回归（`project-understanding.md` §8.3）。
+- 外部工具依赖：流程命令依赖 bwa/picard/quast 等外部工具（PATH），测试
+  缺失时跳过可能掩盖回归（`project-understanding.md` §8.3）；dazzler/hnsm
+  已随流水线废弃（§7.1）。
