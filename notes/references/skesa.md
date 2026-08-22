@@ -406,7 +406,7 @@ multik`、`asm olc`）中的**落地 / 取舍**状态，标准与其它参考文
 | SKESA 机制 | 落地形态 | 日期 / 验证 | 详见 |
 |---|---|---|---|
 | "前驱恰好 1 + 可回退" 扩展不变量（`ExtendToRight`） | `asm multik` v8 `merge_chains` / `recompact_graph` 改为**严格两端唯一**（`out_deg==1 && in_deg==1`），含对称 link 去重（HashSet）修正 | 2026-08-14；G37 mis 0、mismatches 27.7/100kbp（历史最佳）、N50 24,445（-8% 宁断勿嵌合代价）、GF 95.86%（-0.13pp） | `design/asm-multik.md` §4.13、`benchmarks/multik-g37-quast.md` |
-| `steps`（默认 11）迭代轮数 | 验证轮稀疏化：VERIFY_KS 11→3（"71 121 192"）；延伸方向：主 K 池精简、**SKESA 式单 k 快速模式** | 2026-08-17；G37 端到端质量保持（N50 317.5K / GF 99.563 / 0 mis），单主估算 ~20min→~8min | `todo.md`「组装性能优化」 |
+| `steps`（默认 11）迭代轮数 | 验证轮稀疏化：VERIFY_KS 11→3（"71 121 192"）；延伸方向：主 K 池精简、**SKESA 式单 k 快速模式** | 2026-08-17；G37 端到端质量保持（N50 317.5K / GF 99.563 / 0 mis），单主估算 ~20min→~8min | `references/megahit.md` §8.6 |
 | 排序计数 + 确定性 | pgr `libs/kmer` 是 radix sort 精确计数路线，与 SKESA 排序外部归并同族；"排序保证输出确定"与 pgr 字节级一致硬约束一致 | — | §7 第 6 点 |
 | Rust 移植工程手法 | `enum Kmer` 宏展开、`Storage` 精度分级、排序阈值（>10000 并行 else 串行）、optional CLI feature | — | §7 第 7 点 |
 

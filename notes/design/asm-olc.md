@@ -9,7 +9,8 @@
 > 坐标下溢 bug；多 k 冗余 2.4×（v1 待消减）；参考菌株差异会误报
 > "嵌合"，需 reads 侧验证。
 > 需求来源：用户裁定"不对 reads 做 OLC，把不同 k 各自生成的 unitigs 当
-> 伪 reads，在 unitig 层做 OLC 拼接"（`todo.md` §3、`references/canu.md` §8）。
+> 伪 reads，在 unitig 层做 OLC 拼接"（`todo.md`「待验证」、
+> `references/canu.md` §8）。
 > 参考源码：`canu-2.3/`（bogart + utgcns）、`wgs-8.3rc2/`（AS_BAT + AS_CNS），
 > 分析笔记见 `references/canu.md` / `references/celera.md`。
 
@@ -261,7 +262,7 @@ overlap（第 0 步恒 0）。同 contig 内区间连续（`q_end[i] == q_start[
   驱动器，2026-08-14）
 * `pgr: design/kmer.md` §11/§12（k 范围、FastK 字节键唯一表示，留 pgr）
 * `design/asm-unitig.md` §8（`asm unitig` 语义与 L: 边）
-* `todo.md` §3（多 k unitig OLC 挂账项，本项目承接）
+* `todo.md`「待验证：`asm olc` 参数验证」（本项目承接）
 
 ## 12. 真实数据验证：Lambda（2026-08-12）
 
@@ -488,6 +489,22 @@ reads（每覆盖度子集）
 低覆盖碎片 mis（lower 排除）、mm（过滤掉高/低覆盖区错配）。代价：GF
 96.37 → 96.04（过滤掉的问题区本身是低质量区）。
 
+### 14.5.1 后续修复（2026-08-15 追加）
+
+`tsv-sample` 无种子（2_quorum/2_merge 的 shuffle）使 down-sampling 随机
+分桶，anchor/merge 存在运行间波动，由此暴露并修掉两个问题：
+
+* **`consensus::coverage()` 多块区间累计**：原"最长单段覆盖率"会漏掉
+  "整条 contig 被另一 contig 分两段覆盖"的冗余；改为**多块区间累计覆盖
+  率**后，这类 contig 会被 `dedup_contained_ratio` 0.99 正确丢弃。G37
+  merge_anchors dup 稳定回到 **1.000**（此前随机差的一轮为 1.205），
+  0 mis、0 N、GF ~95.9% 不变；新增测试
+  `dedups_multi_block_contained_contigs`。
+* **`asm anchor` 边界校正**：contig 两端 readl/2 窗口线性缩放，GF
+  95.79 → 95.99%。
+
+完全可复现仍可给 `tsv-sample` 加固定 `--seed`（挂账待决，见 `todo.md`）。
+
 ### 14.6 时间分析（2026-08-15，用户确认可接受）
 
 `anchr asm anchor` 实测（G37，MR 组，release，`-p 16`）：
@@ -586,7 +603,8 @@ reads（每覆盖度子集）
 * **spades/megahit = 可选参考**（保留用于对照，不实现不替代）；
 * 唯一保留外部组件：**quast**（用户要求最终质量确认）；bcalm 作为
   对照 unitigger 随 `anchr template --unitigger` 恢复（2026-08-15，见
-  `todo.md`），用于与现代 multik 做 unitig/最终 N50 的 A/B 对照。
+  `benchmarks/mg1655-unitig-bcalm-multik.md`），用于与现代 multik 做
+  unitig/最终 N50 的 A/B 对照。
 
 #### multik 验证与基准
 

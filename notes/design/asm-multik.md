@@ -690,6 +690,16 @@ contig_107 → ref 280-290kb 连续）经 **80 bp exact overlap** 在 olc 合并
 112 contigs/GF 97.73%；bcalm：N50 73.7K/118/GF 97.76%）。multik 链的
 4 mis 才是 multik 自身（unitig 内嵌合），已由本修复归零。
 
+**olc `--min-overlap` 根因（2026-08-15 补充）**：现代 `asm olc --unitigs`
+原默认是**端点 17-mer 种子 + 34 bp exact overlap**，而 legacy
+`orient/merge` 要求 **overlap ≥ 1000 bp + idt ≥ 99.9%**（daligner 全长
+比对）——短重复序列（实测 contig_73 的 46 bp 反向重复）被当成 overlap →
+inversion mis。`--min-overlap` 提到 1000 后：K=81 单主链 6→**0 mis**、
+unitig 链 6 k 合并 1→**0 mis**（N50 53.6K/146 条、GF 97.66%）；N50 略降
+（短 overlap 不合并，宁断勿错，与 legacy 一致）。模板 7_merge 与
+4/6_unitigs 合并已统一 `--min-overlap 1000`。低主 K（31/41）unitigs 自身
+仍有 mis（multik 迭代错连，非 olc 合并），由 §9.8 multik 防嵌合修复覆盖。
+
 **unitig / bcalm / multik 三链端到端对比**（同输入、统一口径）：multik
 N50 95.5K / 107 contigs / GF 97.61%，unitig 与 bcalm 均为 N50 67.4K /
 121 / GF 97.54%，三链 0 mis。multik 全面占优（N50 +42%），unitig 与
@@ -1408,7 +1418,23 @@ k0 的图，从不重新组装（单跑 `asm unitig -k 81` 有 53.5K/705 条，m
 （clamp 31..51）后，MG1655 5 组 k0=51 全链：unitig N50 46-60K（原
 19-21K）、merge N50 **65.8K**（原 23.4K，128 contigs）、GF 97.36%
 （原 96.44）、Dup 1.000；mis 仍 4（重复区/环状 quast 误报 + merge 阶段
-重复序列 exact-overlap 错连，机制分析见 `todo.md`，未修）。
+重复序列 exact-overlap 错连，机制分析见下节）。
+
+#### 多主 K 架构与关键发现（2026-08-15）
+
+**架构落地**：用户裁定 Rust 内多骨架并行太慢，改为**主 K/从 K**——
+multik 一次只跑一个主 K（ks[0] 骨架、更大 k 验证），模板（4/6_unitigs）
+用 bash 并行跑每个主 K（31..81），`asm olc --unitigs` 跨主 K 合并。
+G37：N50 39K/427 条 → 55.4K/**20 条**（~1 分钟）；MG1655 单组：21K/1455
+→ **95.5K/108 条**（~8 分钟，6 主 K 并行 -p 4）。
+
+**关键发现**：multik 的 mis 随主 K 增大而减少——K=31 主 3 mis、K=51
+主 1 mis、**K=81 主 0 mis**（N50 58.8K、GF 97.88% 最高、Sum 4.62M≈
+基因组 99.4%）；多主 K 合并（olc）引入 mis（全 K 6 个、仅高 K 61/71/81
+也有 3 个——跨主 K 的 unitigs 经重复序列 exact-overlap 错连）。**高 K
+单主（无迭代）已是正确性最优**，迭代验证的价值需在低覆盖/长读数据再
+确认；重复区断开（当时记作"方向 2"）后续由 `--min-overlap 1000` 与
+§9.8 multik 防嵌合修复覆盖。
 
 #### Dup 修复（2026-08-15 追加）
 
