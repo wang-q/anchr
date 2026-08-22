@@ -1,6 +1,8 @@
 # MEGAHIT（1.2.9）：succinct de Bruijn 图宏基因组组装器（源码分析）
 
-> 2026-08-13 整理、2026-08-17 对照源码逐项复核修订，纯源码分析（`megahit-1.2.9/`，
+> 2026-08-13 整理、2026-08-17 对照源码逐项复核修订、2026-08-23 更新 §5/§8.7
+> （对照源码复核并修正 §5 Bubble checker 语义；§8.7 对齐 anchr/pgr 落地现状，
+> 标准与其它参考文档一致），纯源码分析（`megahit-1.2.9/`，
 > 版本 `v1.2.9`）。MEGAHIT 是面向
 > NGS 短读（尤其宏基因组）的**超快、内存友好**组装器，论文 [MEGAHIT: An
 > ultra-fast single-node solution for large and complex metagenomics assembly
@@ -370,18 +372,23 @@ seed_kmer=31, sparsity=8, similarity=0.8, min_mapping_len=75`），完整流程�
 unitig 入度 1、出度 1，且都汇到同一右节点（`right.b() == possible_right[0].b()`，
 并校验 `right.canonical_id() >= adapter.canonical_id()` 防重复处理），长度 ≤
 `max_len`（`bubble_remover.cpp:58-101`）。把中间按平均深度**降序**排，用
-`checker(middle[0], middle[j])` 验证"最佳分支与其它分支可合并"，满足则删掉
-`middle[1..]`（`SetToDelete`），仅保留深度最大的代表分支（`bubble_remover.cpp:103-133`）。
+`checker(middle[0], middle[j])` 验证"最佳分支与其它分支可合并"——任一分支不满足
+即整体放弃（`return 0`，`bubble_remover.cpp:103-107`），满足则删掉 `middle[1..]`
+（`SetToDelete`），仅保留深度最大的代表分支（`bubble_remover.cpp:111-123`）。
 
-- **NaiveBubbleRemover**：checker 默认要求两分支长度（含 k-1 重叠）相等
-  （`bubble_remover.h` 中 naive checker，`a.GetLength() == b.GetLength()`）。
-- **ComplexBubbleRemover**：checker 用带通配编辑距离 `GetSimilarity`
-  （banded DP，`bubble_remover.cpp:10-54`），要求
-  `(b.len+k-1)*sim <= a.len+k-1`（长度相似 + 序列相似 ≥ `sim`），`max_len =
-  lround(merge_level_*k/sim)`（默认 `--merge-level 20,0.95` → ≈21k）。`SetToDelete`
-  的 unitig 若深度 ≥ 最佳分支的 `careful_threshold_`（0.2），连同左右端写入
-  `bubble_seq.fa`（`careful_bubble`，`bubble_remover.cpp:109-132`）——下一轮
-  `build_graph` 把这些"被合并的气泡"序列也喂进去，避免丢失多态序列。
+- **NaiveBubbleRemover**：checker 是**恒真占位**（`static constexpr bool Check(...)
+  { return true; }`，`bubble_remover.h:48-51`）——naive 只按结构判据删分支
+  （出度 ≥2、中间入/出度 1、同右节点、长度 ≤ `max_len = graph.k()+2`，
+  `bubble_remover.h:43`），不再要求序列相似。
+- **ComplexBubbleRemover**：checker 用带通配编辑距离 `GetSimilarity`（banded DP，
+  `bubble_remover.cpp:10-54`），要求长度相似**双向**成立
+  `(b.len+k-1)*sim <= a.len+k-1 && (a.len+k-1)*sim <= b.len+k-1` 且序列相似
+  ≥ `sim`（`bubble_remover.cpp:162-168`），`max_len = lround(merge_level_*k/sim)`
+  （默认 `--merge-level 20,0.95` → ≈21×k）。`SetToDelete` 的 unitig 若深度 ≥
+  最佳分支的 `careful_threshold_`（0.2，仅 `careful_bubble` 时设，
+  `main_assemble.cpp:177-179`），连同左右端写入 `bubble_seq.fa`
+  （`bubble_remover.cpp:109-132`）——下一轮 `build_graph` 把这些"被合并的气泡"序列
+  也喂进去，避免丢失多态序列。
 
 ### Weak link（`weak_link_remover.cpp`）
 
@@ -519,7 +526,8 @@ anchr 现状：`asm contig/unitig` 用 pgr 的 `KmerTable`（canonical 2-bit u12
    （局部窗口深度均值，`min_depth*=1.1` 迭代）做成一套可调参数——anchr `asm
    contig` 目前只做种子扩展 + 泡泡消除，若扩展清洗，这组默认值（tip=2k、
    disconnect-ratio=0.1、low-local-ratio=0.2、merge 20k/0.95）与"深度比防误删"
-  的思路是现成参照。
+   的思路是现成参照。**已落地一部分**：`asm multik` 内嵌 tip/weak-link/bubble
+   （§8.7，2026-08-14/16），low depth 仍未实现。
 5. **多 k 迭代 + 上一轮产物引导（§4.3/§4.6）**：MEGAHIT 用上一轮 contig/bubble/
    local contig 直接喂 `seq2sdbg`，另用 `iterate` 从 reads 补 (k+step+1)-mer 边；
    anchr `asm olc` 也是多 k，但目前各 k 独立出 unitig、无反馈（`notes/design/
@@ -619,7 +627,8 @@ G37 最长 contig +20%、misassemblies 保持 0（`notes/design/asm-multik.md`
   更高，且换 reads 长度自动调整。
 6. **本地组装（§4.5）**：MEGAHIT 用 reads 回帖 + IDBA-UD 内核做 contig 端点延伸，
    与 anchr `fq extend`（tadpole 沿图延伸）目标相近；其 `min_mapping_len=75`、
-   `LocalRange = min(2*mean, mean+3*sd)` 封顶 650 等参数可对照。
+   `LocalRange = min(2*mean, mean+3*sd)` 封顶 650 等参数可对照。**落地**：
+   `asm extend`（2026-08-16，§8.7）做 reads k-mer 图游走的简化版端点延伸。
 7. **Python 驱动 + checkpoint（`src/megahit`）**：多步流水线用 checkpoint 文件
    断点续跑、`options.json` 固化参数——anchr 的模板流水线（`template` 命令）做
    大流程编排时可借鉴这种"每步可跳过、续跑只重做失败步"的工程形态。
@@ -642,9 +651,9 @@ G37 最长 contig +20%、misassemblies 保持 0（`notes/design/asm-multik.md`
 | 效果 | anchr 现状 | 需要补什么 | 放置 / 门槛 |
 |---|---|---|---|
 | 单 k 内存图组装 | ✅ 已具备（`assemble.rs`） | 无需补；MEGAHIT 的 unitig 判据（§3.1 `NextSimplePathEdge`）与 `assemble.rs` 的 `unique_solid_out/in` 语义一致，可加**交叉验证测试** | — / 低 |
-| 图清洗（tip / weak link / low depth） | ⚠️ 只有 `pop_bubbles` | 新增 `libs/asm/clean.rs`：`RemoveTips`（倍增阈值 + `8×` 深度比，§5 Tip）、`DisconnectWeakLinks`（0.1× 总深度断开）、`RemoveLocalLowDepth`（端点局部宽度窗口深度参照）；深度直接复用 `Unitig` 的 `coverage/min_cov/max_cov`，邻接复用现有 `Link`/`EdgeRef` | `libs/asm/clean.rs` / 中 |
-| 多 k 迭代 + 上一轮引导 | ⚠️ multik 图级反馈（unitigs 全长回灌计数 + 验证边），无 seq2sdbg 式"旧 contigs 建新 k 图" | 每轮 unitigs 序列回灌为下一轮 k 的输入（对应 `seq2sdbg`，§4.3，multik 已做全长回灌）；迭代边提取（对应 `iterate`，§4.6）用端点索引 + reads 锚定收集跨端点 k-mer——高覆盖短读验证无增量（§8.6 实验结论），价值在低覆盖/长读，待数据验证 | `libs/asm/iterate.rs` / 中 |
-| 本地组装（contig 端点延伸） | ⚠️ `fq extend` 做 reads 延伸、`map.rs` 完美回帖，未组合 | 新增 `libs/asm/local.rs` 编排：`map.rs` 回帖（对应 `hash_mapper`）→ 按 insert 取端点局部区间（`min(2*mean, mean+3*sd)` 封顶 650，§4.5）→ 区间内跑 `assemble`（对应 IDBA-UD 内核）延伸端点 | `libs/asm/local.rs` / 低-中 |
+| 图清洗（tip / weak link / low depth） | ⚠️ multik 内嵌 tip/weak-link/bubble（§8.7，非独立通用模块） | 若抽独立 `libs/asm/clean.rs`：`RemoveTips`（倍增阈值 + `8×` 深度比，§5 Tip）、`DisconnectWeakLinks`（0.1× 总深度断开）、`RemoveLocalLowDepth`（端点局部宽度窗口深度参照）；深度直接复用 `Unitig` 的 `coverage/min_cov/max_cov`，邻接复用现有 `Link`/`EdgeRef` | `libs/asm/clean.rs` / 中 |
+| 多 k 迭代 + 上一轮引导 | ✅ multik 图级反馈 + `--guide-contigs` 全长引导（§8.7，对应 `seq2sdbg --contig`）；缺 iterate 迭代边提取 | 迭代边提取（对应 `iterate`，§4.6）用端点索引 + reads 锚定收集跨端点 k-mer——高覆盖短读验证无增量（§8.6 实验结论），价值在低覆盖/长读，待数据验证 | `libs/asm/iterate.rs` / 中 |
+| 本地组装（contig 端点延伸） | ✅ `asm extend` 端点延伸已落地（§8.7）；缺 reads 回帖 + IDBA-UD 完整版 | 可选扩展 `libs/asm/local.rs` 编排：`map.rs` 回帖（对应 `hash_mapper`）→ 按 insert 取端点局部区间（`min(2*mean, mean+3*sd)` 封顶 650，§4.5）→ 区间内跑 `assemble`（对应 IDBA-UD 内核）延伸端点 | `libs/asm/local.rs` / 低-中 |
 | **低内存超大基因组（外部排序计数）** | ❌ `TadpoleTable`/`KmerTable` 全内存 | 新增 `libs/asm/externalsort.rs`：65536 桶（前 8 碱基）→ Lv0 统计桶大小降序分批 → Lv1 4 字节差分偏移（>2^31 进 `special_offsets`）→ Lv2 每桶取出明文排序计数、滤 `solid_threshold`（§4.1）；edges 按桶前缀分片落盘。排序用 std / 已有 radix，**无需新 crate** | `libs/asm/externalsort.rs` / **重（核心里程碑）** |
 | succinct 位向量图（SdBG） | ❌ 无对应（图全内存） | 新增 `libs/asm/sdbg.rs`：自写 `Vec<u64>` + popcount 前缀表的 rank/select（约几百行，避免引入 `sucds` 等新依赖），`w/last/tip` 三数组 + RC 位 + `tip_lables` 旁存 + 前缀查找表二分（§3.1）。独立于外部排序，做磁盘图格式时才需要 | `libs/asm/sdbg.rs` / 重 |
 | checkpoint 断点续跑 | ⚠️ `template` 命令生成脚本，无内置 checkpoint | 极简方案：`template` 产出的 shell 沿用"每步完成写一行 + 续跑跳过"模式（`megahit:251-281`），不进 Rust 核心 | `cmd/`（编排层）/ 低 |
@@ -652,8 +661,9 @@ G37 最长 contig +20%、misassemblies 保持 0（`notes/design/asm-multik.md`
 
 > **落地顺序建议**：算法语义优先——②清洗 → ③多 k 反馈 → ④本地组装；低内存
 > 里程碑（⑤外部排序 → ⑥SdBG）独立、按需启动，⑤是其中最有价值的一块（把 anchr
-> 从"内存大小受限"里解放出来）。每一块的**成功判据**都建议先写测试：清洗对照
-> MEGAHIT 默认值（tip=2k、disconnect-ratio=0.1、low-local-ratio=0.2，§6）在
+> 从"内存大小受限"里解放出来）。②③④ 已在 `multik`/`asm extend` **部分落地**
+> （见 §8.7），剩下的是独立化/完整化。每一块的**成功判据**都建议先写测试：清洗
+> 对照 MEGAHIT 默认值（tip=2k、disconnect-ratio=0.1、low-local-ratio=0.2，§6）在
 > `tests/` 小数据集上对比；外部排序计数与 `KmerTable` 精确计数**逐 k-mer 一致**。
 
 ### 8.2 移植注意事项（本次精读确认，Rust 端）
@@ -688,6 +698,67 @@ G37 最长 contig +20%、misassemblies 保持 0（`notes/design/asm-multik.md`
 > 延伸）直接服务 anchr `asm` 的未来演进；它的**工程路线**（外部排序、位向量图、
 > checkpoint）是 anchr 内存路线在"超大规模"场景下的对照与迁移蓝本，两者互补而非
 > 竞争。
+
+### 8.7 与 anchr/pgr 的落地现状（2026-08-23 更新）
+
+承接 §8/§8.1/§8.6 的机制对照，本节按时间线汇总 MEGAHIT 各机制在 anchr 的
+**落地 / 取舍**状态，标准与其它参考文档一致（对照 `skesa.md` §7.3、`quorum.md`
+§6）。落地语义与验证详见 §8.6 及各 design / benchmark / audit 文档。
+
+**已落地**：
+
+| MEGAHIT 机制 | 落地形态 | 日期 / 验证 | 详见 |
+|---|---|---|---|
+| 清洗算法族（§5 Tip / Weak link）+ 被删分支回灌（bubble 回灌） | `asm multik` 内嵌（`libs/asm/multik/graph.rs`）：v7 tip（≤2×k0 + 一端无连接 + 深度 >20× 低于邻居，比 megahit 的 8× 更严）+ weak link（出度 ≥2、邻居 ≤0.05× 总深度断开，比 megahit 0.1× 更严）；v6 渐进过滤被删分支作下轮 unitigs 回灌（megahit bubble 回灌 + metaMDBG unitig 反馈结合） | 2026-08-14；G37 mis 0、最长 52,807 保持、Lambda 46,457；**教训**：每轮迭代做清洗拆主路径（52.8k→32.6k），移到最终（unitigs 压实后）无副作用 | `design/asm-multik.md` §4.11-4.12 |
+| 气泡合并（§5 `SearchAndPopBubble`，naive + complex） | `asm multik` `bubble_merge`：两端唯一 + banded 相似度 ≥0.95 + 长度 ≤ `20×k/0.95`，branch 节点不参与、备选路径独立输出（对应 `bubble_seq.fa`）；CLI `--merge-similar`（默认 0.95）/ `--merge-len`（默认 20） | 2026-08-16；G37 MR 链 contigs 13→12、Dup 1.005→1.001、0 mis、N50 持平、GF -0.05 pp；5 单测 + CLI 冒烟 | `libs/asm/multik/graph.rs`、todo（2026-08-16） |
+| 本地组装目标：contig 端点延伸（§4.5） | `anchr asm extend CONTIGS READS...`（`libs/asm/extend.rs`，doc 明示 "megahit local_assemble goal"）：base-by-base reads k-mer 图游走 + 严格多数（`--min-support` 且 ≥2x 次高）+ 低覆盖 seam 回滚（LOW_RATIO 0.3 / MIN_LOW_RUN 5）；`--min-len 1000` 防短碎片嵌合；跨 contig 所有权护栏（`cross_contig_kmers` sole/multi + MIN_FOREIGN_RUN 5，`design/asm-multik.md` §3.5）阻断强覆盖保守重复 relocation | 2026-08-16/18；G37 GF 98.585→98.809%、未覆盖 8,210→6,907 bp、0 mis；DH5alpha mis 1→0（N50 82.9k 持平、GF 98.84→98.34 -0.5 pp）；G37/MG1655 回归 mis 均 0 | `g37-megahit-spades.md` §8/§10、`design/asm-multik.md` §3.5、`audit/audit-asm.md`（extend 轮次） |
+| 多 k 引导：上一轮 contig 全长喂建图（§4.3 `seq2sdbg --contig`） | `asm multik --guide-contigs <fasta>`：上一主 K unitigs 全长作伪 reads、重复到 solid 阈值后并入计数（`libs/asm/multik/schedule.rs` 明示对应 megahit） | 2026-08-16 夜—08-17；K192 用 K31 引导 N50 37.6K→**81.6K**（+117%）；G37 7 组全链 N50 318.1K、GF 99.642%、0 mis；MG1655 大 reads 成本高暂缓 | §8.6、todo |
+| 多 k 迭代：验证轮稀疏化（对照 megahit 8 个稀疏 k） | 模板 VERIFY_KS 11→3（"71 121 192"） | 2026-08-17；G37 单主 unitigs 完全一致、2.2× 快、端到端质量保持（N50 317.5K / GF 99.563 / 0 mis） | §8.6、todo「组装性能优化」 |
+| k 序列自适应（对照 megahit k-list / k-max） | `asm multik --print-ks`：从 reads N50 输出自适应主 K 序列（`auto_ks`），无数据集特定值；k 上限 256（对标 MEGAHIT 255，pgr `Kmer::MAX_K` 上调） | 2026-08-16/17；G37 auto 版 N50 133.1K、**GF 99.899%（最高）**、0 mis | §8.6、todo「参数通用化」 |
+
+**确认不做 / 明确拒绝**：
+
+- **每轮迭代做清洗**（2026-08-14 实测）：v7 最初每轮跑会拆主路径（G37 最长
+  52.8k→32.6k——k0 碎片大量是"短 tip"，8×/0.1 阈值误删/误断）；**移到最终
+  （unitigs 压实后）无副作用**。见 `design/asm-multik.md` §4.12。
+- **简化端点引导**（2026-08-16 实验）：把 unitigs 反馈从"全长"改成"仅两端各
+  k 片段"，或把 K31 端点片段重复喂给 K160 主 K，G37 高覆盖短读下输出与基线
+  完全一致（无增量）——碎片化是图结构分支而非缺种子；`count_at` 保持全长
+  反馈（与 megahit `--contig` 全长引导一致）。见 §8.6。
+
+**暂缓 / 等数据**：
+
+- **iterate 迭代边提取**（§4.6，`contig_flank_index` + reads 锚定收集跨端点
+  (k+step+1)-mer）：高覆盖短读验证无增量，价值在低覆盖/长读（reads 支持不足、
+  需低 k 结构引导），multik 暂无此类数据——`libs/asm/iterate.rs` 待数据驱动
+  （§8.1 多 k 迭代行、todo「待验证 / 等数据到位」）。
+- **tip/weak-link 的价值验证**：单菌株 G37 无弱连接/尖端问题（渐进过滤已覆盖），
+  价值在宏基因组（多菌株共享区、低覆盖菌株），待真实宏基因组数据
+  （`design/asm-multik.md` §4.12）。
+- **完整本地组装（reads 回帖 + IDBA-UD 内核）与 low depth**：`asm extend` 只做
+  k-mer 图游走简化版；megahit 式 IDBA-UD 本地组装与 `RemoveLocalLowDepth` 优先级
+  待真实宏基因组/长读数据（todo「待验证 / 等数据到位」）。
+
+**尚未落地的借鉴候选**（低优先 / 里程碑，等 `asm` 类功能落地时再取）：
+
+- 外部排序 + 分桶计数（`libs/asm/externalsort.rs`）——低内存超大基因组里程碑，
+  §8.1 行；
+- succinct 位向量图（`libs/asm/sdbg.rs`）——磁盘图格式时才需要，§8.1 行；
+- 独立通用清洗模块（`libs/asm/clean.rs`）——multik 已内嵌 tip/weak-link/bubble，
+  未抽成通用模块，§8.1 行；
+- checkpoint 断点续跑——`template` 极简方案（shell 每步写一行 + 续跑跳过，
+  `megahit:251-281`），不进 Rust 核心，§8.1 行；
+- 多重度两级存储（`small_mul + large_mul`）——anchr 精确 u64 已胜过饱和 uint16，
+  仅在复刻 SdBG 时参考，§8.1 行。
+
+**差异优势**（anchr/pgr vs MEGAHIT）：
+
+- 精确计数（u64）vs MEGAHIT 饱和 uint16（`small_mul` 254 封顶 + `large_mul` 稀疏
+  兜底）；
+- 内存中 `KmerTable`（canonical 2-bit u128、radix sort + rayon）vs 外部多趟排序
+  落盘——大内存/交互式场景更简单，超大基因组场景反过来；
+- 可变图原地标删 + 惰性清理 vs SdBG 只读 + 每轮 `Refresh` 重扫；
+- k 上限 256 vs 255（pgr 对标 megahit 上调，`Kmer::MAX_K`）。
 
 ## 9. 局限
 
