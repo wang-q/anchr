@@ -34,6 +34,16 @@ pub struct RefineTable {
 }
 
 impl RefineTable {
+    /// Packed key length in bytes (the table's k / 4, rounded up).
+    pub(crate) fn key_bytes(&self) -> usize {
+        self.table.key_bytes()
+    }
+
+    /// Number of unique keys in the table.
+    pub(crate) fn len(&self) -> usize {
+        self.table.counts.len()
+    }
+
     /// Builds the table from reads (bases, phred qualities) with `minprob`
     /// quality filtering, mirroring `KmerTableSetU.addKmersToTable`.
     pub fn build(reads: &[(Vec<u8>, Vec<u8>)], k: usize, min_prob: f32) -> Self {
@@ -412,6 +422,56 @@ impl RefineTable {
         self.locate(q).map(|r| self.table.counts[r]).unwrap_or(0)
     }
 
+    /// Bulk counts for the sorted canonical window keys of one sequence:
+    /// `keys` holds `(canonical k-mer as a big-endian u64, flat window
+    /// position)` sorted by key, and the returned vector has one count per
+    /// entry (indexed by the flat position). Merges against the packed
+    /// sorted table in one linear pass instead of one binary search per
+    /// window — the repeat-gate scans (probe_stats / repeat-bridge split)
+    /// query every window of long unitigs, where L×log(U) in-bucket binary
+    /// searches cost more than sorting L keys plus an O(L+U) merge. Only
+    /// valid when `key_bytes == 8` (k in 25..=32), i.e. the REPEAT_K=31
+    /// scans; other k fall back to per-window lookups.
+    pub(crate) fn bulk_counts_u64(&self, keys: &[(u64, u32)]) -> Vec<u32> {
+        let kb = self.table.key_bytes();
+        debug_assert_eq!(
+            kb, 8,
+            "bulk_counts_u64 needs 8-byte keys, k={}",
+            self.table.k
+        );
+        let n_keys = self.table.counts.len();
+        let mut counts = vec![0u32; keys.len()];
+        let mut ei = 0usize;
+        let mut ki = 0usize;
+        while ki < keys.len() {
+            let k = keys[ki].0;
+            while ei < n_keys {
+                let ek =
+                    u64::from_be_bytes(self.table.keys[ei * kb..(ei + 1) * kb].try_into().unwrap());
+                if ek >= k {
+                    break;
+                }
+                ei += 1;
+            }
+            let cnt = if ei < n_keys {
+                let ek =
+                    u64::from_be_bytes(self.table.keys[ei * kb..(ei + 1) * kb].try_into().unwrap());
+                if ek == k {
+                    self.table.counts[ei]
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
+            while ki < keys.len() && keys[ki].0 == k {
+                counts[keys[ki].1 as usize] = cnt;
+                ki += 1;
+            }
+        }
+        counts
+    }
+
     /// Row and count of an already-canonicalized k-mer (None when absent):
     /// skips the forward/rc canonicalization that `get_count` performs, for
     /// callers that maintain both strands in lockstep (the DFA
@@ -643,6 +703,11 @@ static REVCOMP_BYTE: [u8; 256] = {
 };
 
 impl Kmer {
+    /// Packed bytes of this k-mer (big-endian, `key_bytes` long).
+    pub(crate) fn packed_bytes(&self) -> &[u8] {
+        self.0.to_bytes()
+    }
+
     /// Empty window of length `k` (`k <= key::Kmer::MAX_K`, caller-validated).
     pub(crate) fn new(k: usize) -> Self {
         Self(key::Kmer::new(k).expect("assembly k in 1..=MAX_K"))

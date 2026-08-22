@@ -669,6 +669,149 @@ fn probe_stats(unitigs: &[Unitig], table: &RefineTable, window_len: usize) -> Ve
         v[i]
     };
     let tip_max = |v: &[u32]| v.iter().copied().max().unwrap_or(0);
+    let debug = std::env::var_os("ANCHR_MULTIK_DEBUG").is_some();
+    // Shared per-unitig summary over a window-count slice: the median via
+    // selection (the slice order is not needed afterwards), the left/right
+    // 95th percentiles and tip maxima from the window-ordered counts, and
+    // the junction-end run dump under ANCHR_MULTIK_DEBUG.
+    let summarize = |span: &[u32], n: usize, dbg_left: &[u32], dbg_right: &[u32]| -> ProbeStats {
+        let right_cut = n.saturating_sub(SPAN);
+        let mut left = Vec::with_capacity(SPAN.min(span.len()));
+        let mut right = Vec::with_capacity(SPAN.min(span.len()));
+        let mut tip_left = Vec::with_capacity(TIP.min(span.len()));
+        let mut tip_right = Vec::with_capacity(TIP.min(span.len()));
+        for (p, &c) in span.iter().enumerate() {
+            if p < SPAN {
+                left.push(c);
+            }
+            if p < TIP {
+                tip_left.push(c);
+            }
+            if p + window_len > right_cut {
+                right.push(c);
+            }
+            if p + window_len > n.saturating_sub(TIP) {
+                tip_right.push(c);
+            }
+        }
+        let mut sorted = span.to_vec();
+        let mid = sorted.len() / 2;
+        sorted.select_nth_unstable(mid);
+        let median = sorted[mid];
+        if debug && n >= 3000 {
+            let best_run = |w: &[u32], ratio: f32| -> usize {
+                let thr = ((median as f32 * ratio).ceil() as u32).max(2);
+                let mut best = 0usize;
+                let mut cur = 0usize;
+                for &c in w {
+                    if c >= thr {
+                        cur += 1;
+                        best = best.max(cur);
+                    } else {
+                        cur = 0;
+                    }
+                }
+                best
+            };
+            eprintln!(
+                "probe-run len={n} med={median} L12={} L13={} L14={} R12={} R13={} R14={}",
+                best_run(dbg_left, 1.2),
+                best_run(dbg_left, 1.3),
+                best_run(dbg_left, 1.4),
+                best_run(dbg_right, 1.2),
+                best_run(dbg_right, 1.3),
+                best_run(dbg_right, 1.4),
+            );
+        }
+        ProbeStats {
+            median,
+            left_hi: hi(&mut left),
+            right_hi: hi(&mut right),
+            left_tip_max: tip_max(&tip_left),
+            right_tip_max: tip_max(&tip_right),
+        }
+    };
+    // Batch path: extract every window's canonical k-mer as a big-endian
+    // u64, sort, and merge against the packed table in one pass (see
+    // `RefineTable::bulk_counts_u64`) — per-window binary searches over the
+    // whole repeat table dominate on long unitigs (MG1655 ~21% of CPU).
+    // Only applies to whole-byte 8-key windows (the repeat scans use
+    // k=31) and pays off when the table is large and there are enough
+    // windows: small tables (G37 ~1M keys) are cheaper by binary search
+    // than by sorting (G37 regressed without the threshold).
+    let total_windows: usize = unitigs
+        .iter()
+        .map(|u| u.bases.len().saturating_sub(window_len - 1))
+        .sum();
+    if (25..=32).contains(&window_len)
+        && table.key_bytes() == 8
+        && table.len() > 2_000_000
+        && total_windows > 100_000
+    {
+        let mut offsets = Vec::with_capacity(unitigs.len() + 1);
+        offsets.push(0usize);
+        for u in unitigs {
+            offsets.push(offsets.last().unwrap() + u.bases.len().saturating_sub(window_len - 1));
+        }
+        let total = *offsets.last().unwrap();
+        debug_assert!(total <= u32::MAX as usize);
+        let per_unitig: Vec<Vec<(u64, u32)>> = (0..unitigs.len())
+            .into_par_iter()
+            .map(|i| {
+                let u = &unitigs[i];
+                let n = u.bases.len();
+                if n < window_len {
+                    return Vec::new();
+                }
+                let start = offsets[i];
+                let mut out = Vec::with_capacity(n - window_len + 1);
+                let mut km = RollCanon::new(window_len, &u.bases);
+                for p in 0..=n - window_len {
+                    if p > 0 {
+                        km.push_code(base_code(u.bases[p + window_len - 1]));
+                    }
+                    let bytes = km.canon().packed_bytes();
+                    let key = u64::from_be_bytes(bytes[..8].try_into().unwrap());
+                    out.push((key, (start + p) as u32));
+                }
+                out
+            })
+            .collect();
+        let mut keys: Vec<(u64, u32)> = Vec::with_capacity(total);
+        for v in per_unitig {
+            keys.extend_from_slice(&v);
+        }
+        keys.sort_unstable();
+        let counts = table.bulk_counts_u64(&keys);
+        return unitigs
+            .iter()
+            .enumerate()
+            .map(|(i, u)| {
+                let n = u.bases.len();
+                if n < window_len {
+                    return ProbeStats {
+                        median: 0,
+                        left_hi: 0,
+                        right_hi: 0,
+                        left_tip_max: 0,
+                        right_tip_max: 0,
+                    };
+                }
+                let span = &counts[offsets[i]..offsets[i + 1]];
+                let dbg_left = if debug {
+                    &span[..span.len().min(400)]
+                } else {
+                    &[]
+                };
+                let dbg_right = if debug {
+                    &span[span.len().saturating_sub(400)..]
+                } else {
+                    &[]
+                };
+                summarize(span, n, dbg_left, dbg_right)
+            })
+            .collect();
+    }
     unitigs
         .iter()
         .map(|u| {

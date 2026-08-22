@@ -95,6 +95,14 @@ O(k) rc 重建 + to_bytes），占全流程 ~13.6% CPU**（8 个 pass0 累积）
    `repeat_bridge_split` 的 median 在 clone 上做（原窗口顺序还要用于
    run 扫描）。MG1655 大 unitig 场景理论收益最大，实测 G37 CPU
    -1.8%、MG1655 wall 持平（该场景瓶颈是 probe_stats 的查表而非排序）。
+6. **probe_stats 批量查询（MG1655 2.4×，本轮最大收益）**：窗口 k-mer
+   一次提取（canonical 31-mer → big-endian u64 + flat pos）→ 全局排序 →
+   与 reads 31-mer 表**一次线性归并**（`RefineTable::bulk_counts_u64`，
+   O(L+U) 代替 L×log(U) 次桶内二分）→ 按 flat pos 还原 counts 分段统计。
+   自适应阈值：表 >2M unique 且窗口 >100k 才走批量（小表二分更便宜，
+   G37 ~1M keys 批量反而变慢，无阈值时 G37 CPU +10%）。
+   **MG1655 单组 wall 127 s → 53 s**（locate 占比 23.7% → 3.4%），输出
+   逐字节一致；G37 走逐窗路径不变（6.4 s）。
 
 **尝试后撤销：滚动窗口位置 hint（gallop）**：曾给 `get_count_canonical`
 加 "上一窗口 row + 指数搜索" 的变体（canonical k-mer 排序位置聚簇的
@@ -103,7 +111,11 @@ O(k) rc 重建 + to_bytes），占全流程 ~13.6% CPU**（8 个 pass0 累积）
 二分多 O(log dist) 步。教训：**该表上的滚动查询不应假设排序位置局部性**
 （`prefix_index` 桶内二分已是近最优；进一步需批量查询接口而非启发式 hint）。
 
-**当前热点（2026-08-23，G37 全流程）**：supermer 计数 ~19%
+**当前热点（2026-08-23 批量后，MG1655 单组）**：批量排序 quicksort
+~9.9%、split_by_bridge ~9.6%（仍逐窗，60-mer 表未批量）、
+remove_unsupported ~9.3%、probe_stats 提取+分段统计 ~13%、radix_sort
+~11%（计数）、locate 仅 ~3.4%（批量查询已消化）。G37 全流程：
+supermer 计数 ~19%
 （emit_span + build_impl）、radix_sort ~17%（含 unitig 表
 `build_direct_slices` 每轮重建）、`locate` ~13.5%、`probe_stats` ~7.2%
 （每 unitig 全窗口计数 + 排序取 median/分位）、count_in/out ~10%。
@@ -112,8 +124,29 @@ O(k) rc 重建 + to_bytes），占全流程 ~13.6% CPU**（8 个 pass0 累积）
 1. **计数复用**仍是最大头（supermer + radix 共 ~36%）：reads 表按 k
    递增增量计数，或 unitig 表（`build_direct_slices`）在 unitigs 未变时
    复用——实现复杂、需保持字节级确定性；
-2. **probe_stats 查表**（MG1655 ~21%，其中查表为主）：需批量查询接口
-   或对 repeat 表做"unitig 序列一次编码 + 整段查表"（滚动窗口逐窗
-   二分是常数但量大的部分）；
-3. **remove_unsupported**（~3.7%）与 split_by_bridge（~2%）已接近
-   单窗口成本下限，进一步需批量查询接口。
+2. **split_by_bridge 批量**（MG1655 ~9.6%）：同一模式延伸到 60-mer
+   probe 表（key_bytes=15 → u128 补 0 后归并）；`remove_unsupported`
+   （~9.3%，SumView 双表）与 internal_repeat_bridge_split 同理可批；
+3. **批量排序 radix 化**（~9.9%）：`(u64, u32)` 的 quicksort 换
+   radix/LSD 排序（pgr 的字节 radix 可复用）。
+
+## 2026-08-23 补充：benchmarks 文档对照的启发
+
+重读 `unitig-bench.md` / `mg1655-process-compare.md` 后修正的方向判断：
+
+* **内存是比 CPU 更实的短板**（`unitig-bench.md`）：anchr unitig 的 RSS
+  是 bcalm 的 1.7×、Bifrost 的 9-33×（Bifrost 28 MB vs anchr 909 MB，
+  紧凑 minimizer 索引）；multik 的峰值（G37 1.9 GB、MG1655 13 GB）同理，
+  来源是 reads 全量缓冲 + 多计数表 + unitig 表每轮重建。之前只盯 CPU，
+  内存优化（流式/2-bit 缓冲、表生命周期、unitig 表复用）未做。
+* **成功的优化模式是数据结构预筛，不是搜索启发式**（
+  `mg1655-process-compare.md` olc 修复：O(n²×L) → 31-mer 种子索引预筛，
+  数小时 → 3m15s）。滚动窗口位置 hint（gallop）失败正因违反此规律；
+  probe_stats 的正确方向是**批量查询**（窗口 k-mer 一次提取 + 排序 +
+  与 reads 表归并，O(L+unique) 代替 L×log(unique) 次二分）。
+* **单核无优势、速度靠并行**（`unitig-bench.md` 单线程对拍）：wall 的
+  进一步压缩靠并行扩展而非单点算法；长 k（99/127+）Kmer 操作更贵，
+  dfa 双窗口优化的收益随 k 增大（MG1655 的 160/192 主 K 是目标场景）。
+* **anchr 侧已近极限、计数本体在 pgr**（`unitig-bench.md` 2026-08-14
+  结论）：supermer ~19% + radix ~17% 的优化需要 pgr 侧推进或架构级
+  minimizer 复用；anchr 内能做的是减少查询次数与内存。
