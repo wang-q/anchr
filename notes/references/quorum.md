@@ -1,9 +1,11 @@
 # quorum-1.1.2：基于 k-mer 计数的 read 纠错（源码分析）
 
-> 2026-08-13 整理、2026-08-17 对照源码逐项复核修订，纯源码分析（`quorum-1.1.2/`）。quorum 是 Guillaume Marçais
+> 2026-08-13 整理、2026-08-17 对照源码逐项复核修订、2026-08-23 更新 §6/§6.1
+> （对齐 anchr/pgr 现状，标准与其它参考文档一致），纯源码分析（`quorum-1.1.2/`）。quorum 是 Guillaume Marçais
 > 的 read 纠错工具，依赖 Jellyfish 2.0 的 k-mer 哈希计数；项目较老（源码
 > Copyright 2012，NEWS 仅 "Initial release 0.1.0"，无后续版本记录），但
-> **算法基础扎实**，是 pgr 未来做 read 纠错的主要参考。
+> **算法基础扎实**，曾是 pgr 做 read 纠错的主要参考——其判定语义现已在
+> pgr `kmer/{quality,qcheck}` + `anchr fq s-filter` 落地（见 §6）。
 
 ## 1. 概况
 
@@ -52,7 +54,27 @@ FASTQ ── quorum.in（Perl 入口：质量编码检测、-k 24、-s 200M、-b
 | 窗口限错 | err_log 滑窗错误数超限回退截断到窗口起点 | §4.3 |
 | 方向抽象 | fwd/bwd 的 mer/ptr/counter 三层适配器统一 extend 代码 | §4.5 |
 
-## 2. 架构：入口脚本 + 四个工具
+## 2. 仓库结构与入口脚本
+
+```
+quorum-1.1.2/
+├── src/            # ★ 核心源码（C++）+ Perl 入口
+│   ├── quorum.in                    # ★ Perl 入口脚本（参数整理 + 装配四工具）
+│   ├── create_database.cc           # ① 建 k-mer 计数库（hash_with_quality → .jf）
+│   ├── error_correct_reads.cc/.hpp  # ② 逐 read 纠错（anchor + extend + Poisson）
+│   ├── merge_mate_pairs.cc          # 双端交错（配对保序）
+│   ├── split_mate_pairs.cc          # 双端拆分回 _1.fa/_2.fa
+│   ├── mer_database.hpp             # ★ 核心数据结构（计数库 + 查询原语）
+│   ├── kmer.hpp                     # 双链（fwd/rev）k-mer 滚动表示
+│   ├── err_log.hpp/.cc              # 窗口错误日志（防过度纠错）
+│   ├── query_mer_database.cc / histo_mer_database.cc  # 调试工具（check_PROGRAMS）
+│   └── *_cmdline.hpp                # yaggo 生成的参数解析
+├── include/        # 自写头（gzip_stream/misc/jflib 并发原语）
+├── unit_tests/     # gtest 单测（test_mer_database.cc，bits 与计数语义）
+├── data/           # data/adapter.jf（Makefile 规则 .fa.jf 生成）
+├── configure.ac / Makefile.am       # autotools 构建
+└── README
+```
 
 `src/quorum.in`（Perl）串起四个二进制（CMake 前时代的命令名约定）：
 
@@ -288,36 +310,65 @@ k 与 k/2）。输出日志：`pos:sub:from-to`、`pos:3_trunc`（3' 端）、
 > 只接受数字 + 单个 k/M/G/T 后缀，非法即报错退出；而 create_database 的 `-s`
 > （Yaggo `as_uint64_suffix`）本支持 k/M/G/T/P/E 更多后缀，脚本层反而更严格。
 
-## 6. 与 pgr 的关联
+## 6. 与 anchr/pgr 的关联（2026-08-23 更新）
 
-- **pgr 现状**：`libs/kmer`（`KmerTable`：canonical 2-bit u128 key、精确
-  计数、radix sort、rayon 并行）是**精确计数**路线；quorum/Jellyfish 是
-  **哈希近似**路线（内存可控、自动扩容、带质量偏置）。pgr 目前**没有
-  read 纠错功能**，但已有 `pgr fq norm`（`src/libs/fq/norm.rs` +
-  `src/cmd/fq/norm.rs`）：基于精确 KmerTable + minq 高质量过滤的
-  **低深度 read 过滤**，正是 §6.1 所述"判定器"的现成雏形。
-- **可借鉴的算法点**（若 pgr 做纠错）：
-  1. **质量加权计数**（高质量 k-mer 权重 3 起步、低质量不污染）——直接
-     可移植到 KmerTable 的计数语义；
-  2. **anchor + 双向扩展**的纠错框架（`find_starting_mer` + `extend` +
-     `get_best_alternatives`）；
-  3. **Poisson 碰撞检验**与**窗口错误数限制**（`err_log`）——防止过度
-     纠错的两个关键机制；
-  4. 纠错日志输出格式（`pos:sub:X-Y`/`pos:N_trunc`）便于审计。
-  5. **canonical 双链计数**（正反链合并为一个计数）与 pgr 的 canonical
-     2-bit 思路天然契合，直接沿用即可。
-- **pgr 的差异优势**：精确计数（无哈希碰撞）、SIMD 能力（canonical_keys
-  是滚动 2-bit 编码）、`.pkt` 缓存；quorum 的哈希自动扩容/近似计数在
-  大内存场景值得对照。
+- **anchr 现状**：quorum 的**判定语义已在 pgr 落地**，anchr 侧以
+  `fq s-filter`（`src/cmd/fq/s_filter.rs`）暴露——按 quorum 的
+  anchor+extend+Poisson 信号**逐 read 判定并丢弃**错误 reads、保留原样
+  FASTQ，即 §6.1 设想"判定器"的最终实现。对照 `notes/benchmarks/
+  sfilter-vs-quorum.md`（G37 Q25L60 全量 675,254 条）：复现 quorum 丢弃
+  集合的 **99.5%**（35,536/35,711），s-filter 更严格（多丢 2.56%，因窗口
+  容忍/质量豁免/多候选不标记未实现，见下）。另有 `fq ec-kmer`
+  （`src/cmd/fq/ec_kmer.rs`）是**另一条路线**（BBTools tadpole 的 k-mer
+  图重装，`libs/asm/refine.rs`），与 quorum 无关。
+- **pgr 现状**：`libs/kmer` 新增两条 quorum 移植（`/home/wangq/Scripts/pgr`）：
+  1. `kmer/quality`（`QualityTable` + `build_table` + `histogram`）：忠实移植
+     quorum 的 `hash_with_quality`/`histo_mer_database` 语义——canonical
+     2-bit key、质量加权计数（高质量 3 起步、低质量不污染）、`(count,
+     quality)` 二元组存储；聚合顺序无关、与 quorum 顺序 `add()` 逐条语义
+     等价（有随机对照单测）。histogram 输出 `count 低质 高质` 三列、封顶
+     1000，同 `histo_mer_database`。
+  2. `kmer/qcheck`（`check_read` + `CheckParams` + `ReadError`）：忠实移植
+     quorum 的**判定信号**——`find_anchor`（连续 `good` 个高质量
+     ≥ `anchor_count` 的 anchor，仅高质量 `get_val` 语义）、双向 `extend`
+     （同 `kmer_t` canonical 键上做 fwd/bwd 滚动）、`best_alternatives`
+     （每碱基 4 替代计数 + 最高质量等级 + ucode）、Poisson 碰撞检验
+     （`poisson_term` 同 quorum：i<11 查阶乘表、i≥11 Stirling）；`ReadError`
+     只报 `NoAnchor/Truncation/Substitution`，不产修正序列。
+  3. 原有 `KmerTable` 精确计数（radix sort + rayon）仍是基础路线；
+     `kmer/quality` 在其上加质量位，`qcheck` 在其上做判定。
+- **可借鉴/已实现的算法点**：
+  1. **质量加权计数**（高质量 k-mer 权重 3 起步、低质量不污染）——已移植到
+     `kmer/quality` 的计数语义；
+  2. **anchor + 双向扩展**框架（`find_starting_mer` + `extend` +
+     `get_best_alternatives`）——判定部分已移植到 `kmer/qcheck`；
+  3. **Poisson 碰撞检验**——已移植（`qcheck::poisson_term`，与 quorum 相同）；
+  4. **窗口错误数限制**（`err_log`）——**未移植**（s-filter 首错即丢，这是
+     与 quorum 行为差异之一，见基准文档"差异机制"）；
+  5. 纠错日志输出格式（`pos:sub:X-Y`/`pos:N_trunc`）——判定器无需输出，
+     未移植（可用于审计对照）。
+  6. **canonical 双链计数**（正反链合并一个计数）——pgr 2-bit 编码天然自带，
+     直接沿用。
+- **pgr 的差异优势**：精确计数（无哈希碰撞）、滚动 2-bit、rayon 并行；
+  quorum 的 Jellyfish 哈希自动扩容/近似计数是另一条并发路线，大内存场景
+  可对照。
 
-## 6.1 应用解读：anchr 用法 = 错误 read 直接丢弃（2026-08 补充）
+## 6.1 应用解读：anchr 用法 = 错误 read 直接丢弃（2026-08 补充，2026-08-23 更新）
+
+**2026-08-23 更新：本节设想已落地为 `fq s-filter`**（pgr `kmer/qcheck` 封装，
+见 §6）——按 quorum 信号逐 read 判定、错误 reads 原样丢弃、保留 FASTQ；
+对照 `notes/benchmarks/sfilter-vs-quorum.md` 复现 quorum 丢弃集合 99.5%。
+下方"信号清单/可砍项"即 s-filter 的实现要点，未实现的窗口容忍/质量豁免/
+多候选不标记差异见该基准文档。设计/验证记录：`design/fq-validation.md`
+#16（P1-1a，⚠️ → ✅）、`audit/audit-fq.md` 第二轮（s-filter 的
+Zero-Panic 修复）。以下保留原分析，作为移植依据。
 
 用户确认：**根本不想纠错，只要"检测有错误的 reads 并直接丢弃"**。anchr 的
 `quorum.tera.sh` 之所以"完整跑纠错再丢弃"，只是因为脚本层无法改 quorum
 行为——quorum 只输出修正后的序列，脚本只能靠 header 里的 `:sub:`/`trunc`
 标注反推"这条 read 被判定有错"，再用 `hnsm some` 剔除。
 
-因此 pgr 若实现该功能，**不需要修正器，只需要判定器**：
+因此实现该功能时，**不需要修正器，只需要判定器**（s-filter 即此形态）：
 
 - **需要保留的信号**（quorum 触发 sub/trunc 的条件，即"有错"证据）：
   1. `find_starting_mer` 失败（找不到连续 `good` 个高计数 anchor k-mer）；
@@ -332,10 +383,10 @@ k 与 k/2）。输出日志：`pos:sub:from-to`、`pos:3_trunc`（3' 端）、
 - 简化空间：只做"read 内是否存在低计数且无延续的 k-mer 区域"判定，可能
   比完整 anchor+extend 更简单；但 anchor+Poisson+窗口限制的判定质量是
   用户满意的部分，移植时应保留其判定语义。
-- **pgr 现成落点**：`pgr fq norm` 已实现"按 k-mer 深度判定并过滤 read"
-  同类能力（精确计数表 + minq 高质量过滤 + 按 min-depth 丢 read），与本
-  场景高度契合；若需保留 quorum 的 anchor+extend+Poisson+窗口限制判定
-  语义，可在此基础上扩展而非重写。
+- **最终落点**：pgr `kmer/qcheck` + `kmer/quality` + `anchr fq s-filter`
+  已实现上表信号（`qcheck::ReadError` 映射 1-4；信号 5 窗口限制未实现，
+  首错即丢）。`fq norm`（`src/libs/fq/norm.rs`）是 BBNorm 式低深度过滤，
+  与 quorum 判定不同路。
 
 ## 7. 局限
 
