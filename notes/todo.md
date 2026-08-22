@@ -50,9 +50,11 @@
 - multik `--parallel` 扩展性复测、`--min-count-extend` 调参
   （`asm-multik.md` §7）；
 - multik 性能：计数复用（supermer+radix 仍 ~36%，最大头）/
-  probe_stats 去重与 selection（~7%）——2026-08-23 已落地 dfa 双窗口
-  canonical、link is_solid 短路、prog 度数重算、probe_stats 条件化
-  （Lambda -11.4%，见 `benchmarks/multik-complexity.md` 2026-08-23 节）；
+  probe_stats 批量查表（MG1655 瓶颈）——2026-08-23 已落地 dfa 双窗口
+  canonical、link is_solid 短路、prog 度数重算、probe_stats 条件化、
+  median/分位 selection（Lambda -11.4%，G37 CPU -9%，输出字节级一致）；
+  滚动窗口位置 hint（gallop）实测负优化已撤销（教训见
+  `benchmarks/multik-complexity.md` 2026-08-23 节）；
 - multik 防 misassembly：bridge 探针长度/阈值调参、<500 bp 碎片输出策略
   （`asm-multik.md` §9）；
 - `asm cns` contain 吸收（`asm-olc.md` §14.3-3/§S3：列投票去冗余同时保留

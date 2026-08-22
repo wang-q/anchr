@@ -87,6 +87,22 @@ O(k) rc 重建 + to_bytes），占全流程 ~13.6% CPU**（8 个 pass0 累积）
 | G37 wall（-p 8，并行瓶颈） | ~6.4 s | ~6.5 s（持平） |
 | MG1655 单组 wall（-p 16）/ RSS | — | 2:06 / 13.1 GB |
 
+**第二批（同日追加，selection）**：
+
+5. **probe_stats / internal_repeat_bridge_split 的 median 与 95 分位改
+   selection**：原对每个 unitig 的全窗口 counts Vec 做全排序（O(L log L)）
+   只为取中位数/分位，换 `select_nth_unstable`（O(L)）；`internal_`
+   `repeat_bridge_split` 的 median 在 clone 上做（原窗口顺序还要用于
+   run 扫描）。MG1655 大 unitig 场景理论收益最大，实测 G37 CPU
+   -1.8%、MG1655 wall 持平（该场景瓶颈是 probe_stats 的查表而非排序）。
+
+**尝试后撤销：滚动窗口位置 hint（gallop）**：曾给 `get_count_canonical`
+加 "上一窗口 row + 指数搜索" 的变体（canonical k-mer 排序位置聚簇的
+假设），G37 反而 6.5s → 16.4s、MG1655 2:06 → >4.5 min。原因是 canonical
+翻转让相邻窗口的排序位置跳跃，hint 命中率低，未命中的 gallop 比桶内
+二分多 O(log dist) 步。教训：**该表上的滚动查询不应假设排序位置局部性**
+（`prefix_index` 桶内二分已是近最优；进一步需批量查询接口而非启发式 hint）。
+
 **当前热点（2026-08-23，G37 全流程）**：supermer 计数 ~19%
 （emit_span + build_impl）、radix_sort ~17%（含 unitig 表
 `build_direct_slices` 每轮重建）、`locate` ~13.5%、`probe_stats` ~7.2%
@@ -96,8 +112,8 @@ O(k) rc 重建 + to_bytes），占全流程 ~13.6% CPU**（8 个 pass0 累积）
 1. **计数复用**仍是最大头（supermer + radix 共 ~36%）：reads 表按 k
    递增增量计数，或 unitig 表（`build_direct_slices`）在 unitigs 未变时
    复用——实现复杂、需保持字节级确定性；
-2. **probe_stats 提速**（~7%）：每 unitig 的 counts Vec 全量排序取
-   median/95 分位可换 selection/histogram；且 `probe_stats` 在
-   `recompact_graph`/`merge_chains` 重复计算（unitigs 未变时可复用）；
+2. **probe_stats 查表**（MG1655 ~21%，其中查表为主）：需批量查询接口
+   或对 repeat 表做"unitig 序列一次编码 + 整段查表"（滚动窗口逐窗
+   二分是常数但量大的部分）；
 3. **remove_unsupported**（~3.7%）与 split_by_bridge（~2%）已接近
    单窗口成本下限，进一步需批量查询接口。

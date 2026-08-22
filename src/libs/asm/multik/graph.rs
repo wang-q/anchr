@@ -664,8 +664,8 @@ fn probe_stats(unitigs: &[Unitig], table: &RefineTable, window_len: usize) -> Ve
     const TIP: usize = 30;
     const Q: f64 = 0.95;
     let hi = |v: &mut Vec<u32>| {
-        v.sort_unstable();
         let i = ((v.len() - 1) as f64 * Q) as usize;
+        v.select_nth_unstable(i);
         v[i]
     };
     let tip_max = |v: &[u32]| v.iter().copied().max().unwrap_or(0);
@@ -683,10 +683,10 @@ fn probe_stats(unitigs: &[Unitig], table: &RefineTable, window_len: usize) -> Ve
                 };
             }
             let mut counts: Vec<u32> = Vec::with_capacity(n - window_len + 1);
-            let mut left: Vec<u32> = Vec::new();
-            let mut right: Vec<u32> = Vec::new();
-            let mut tip_left: Vec<u32> = Vec::new();
-            let mut tip_right: Vec<u32> = Vec::new();
+            let mut left: Vec<u32> = Vec::with_capacity(SPAN);
+            let mut right: Vec<u32> = Vec::with_capacity(SPAN);
+            let mut tip_left: Vec<u32> = Vec::with_capacity(TIP);
+            let mut tip_right: Vec<u32> = Vec::with_capacity(TIP);
             let right_cut = n.saturating_sub(SPAN);
             // TEMP DEBUG (end-multiplicity gate investigation): the
             // junction-end run-structure dump is only collected when
@@ -722,8 +722,12 @@ fn probe_stats(unitigs: &[Unitig], table: &RefineTable, window_len: usize) -> Ve
                 }
                 counts.push(c);
             }
-            counts.sort_unstable();
-            let median = counts[counts.len() / 2];
+            // Selection instead of full sort: only the median is needed,
+            // and probe_stats runs per unitig per recompaction (the
+            // dominant cost in the repeat-gate passes).
+            let mid = counts.len() / 2;
+            counts.select_nth_unstable(mid);
+            let median = counts[mid];
             // TEMP DEBUG: dump the junction-end run structure so a
             // mid-distance repeat bridge (coverage ~1.4x, below REPEAT_RATIO)
             // can be separated from noise runs.
@@ -833,9 +837,12 @@ pub(crate) fn internal_repeat_bridge_split(
             }
             counts.push(table.get_count_canonical(km.canon()));
         }
+        // Selection on a copy: the original window order is used again
+        // below for the run scan.
         let mut sorted = counts.clone();
-        sorted.sort_unstable();
-        let median = sorted[sorted.len() / 2];
+        let mid = sorted.len() / 2;
+        sorted.select_nth_unstable(mid);
+        let median = sorted[mid];
         if median < MIN_MEDIAN {
             out.push(u.clone());
             out_branch.push(is_branch);
