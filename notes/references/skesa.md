@@ -1,6 +1,9 @@
 # SKESA / skesa-rs：de Bruijn 图短读组装器（源码分析）
 
-> 2026-08-13 整理、2026-08-17 对照源码逐项复核修订，纯源码分析。SKESA（`SKESA-master/`，C++）是 NCBI 的微生物
+> 2026-08-13 整理、2026-08-17 对照源码逐项复核修订、2026-08-23 更新 §7.3
+> （对齐 anchr/pgr 现状）并逐项复核源码（修正 §5/§7.2 的 clean 阈值语义：
+> C++ margin 为 `m_max_kmer+50`/`50`，`max(max_kmer, paired_insert_n50)` 是
+> skesa-rs 特有的 min_len），纯源码分析。SKESA（`SKESA-master/`，C++）是 NCBI 的微生物
 > 基因组 de-novo 短读组装器，论文 [SKESA: strategic k-mer extension for
 > scrupulous assemblies](https://doi.org/10.1186/s13059-018-1540-z)（Genome
 > Biology 2018）；`skesa-rs/` 是基于 SKESA v2.4.0 / SAUTE v1.3.0 快照（commit
@@ -241,8 +244,14 @@ Rust `src/` 同名对应：`concurrent_hash.rs`、`sorted_counter.rs`/
    用更长 k 重连；`linked_contig.rs` 的 `ConnectFragments` 走连接链。
 8. 输出 contigs（`--min-contig` 默认 200 过滤），可选 GFA。
 
-> 关键工程点：**clean 的阈值语义**——min_contig_len 用的是 `max_kmer` 与
-> `paired_insert_n50`（连接 mate 的 N50），**不是** insert 的 3×N50 上限；
+> 关键工程点：**clean 的阈值语义两版不同**——
+> * C++ `CleanReads`（`assembler.hpp:685-694`）的 `margin` 是"距 contig 边缘的
+>   最小距离"（`:543`）：raw reads 用 `m_max_kmer+50`（jump=50）、connected
+>   reads 用 `50`；
+> * Rust 移植版另设 `cleanup_min_contig_len = max(max_kmer, paired_insert_n50)`
+>   （`assembler.rs:408`，作为 kmer→contig 映射的最短 contig 长），raw margin
+>   仍是 `max_kmer+50`（`:400`）。**`max(max_kmer, paired_insert_n50)` 是
+>   skesa-rs 特有的 min_len，C++ 无此语义**；`max_kmer+50` 两版一致。
 > 用错会把 (N50, 3×N50) 区间已组装的 contig 排除在 kmer→contig 映射外，导致
 > 陈旧 k-mer 残留（Rust `assembler.rs:400-407` 注释专门说明）。
 
@@ -345,7 +354,7 @@ de Bruijn 图遍历启发式：
 
 | 维度 | SKESA / skesa-rs | `asm multik`（metaMDBG 式） |
 |---|---|---|
-| 每轮建图输入 | **清理后的未用 reads**（`CleanReads`，`assembler.hpp:685`；阈值 `max(max_kmer, paired_insert_n50)` + margin `max_kmer+50`）——read 集逐轮递减 | **全部 reads + 上一轮 unitig 序列**（metaMDBG §4.1.1）——数据只增不减 |
+| 每轮建图输入 | **清理后的未用 reads**（`CleanReads`，`assembler.hpp:685`；C++ margin：raw=`m_max_kmer+50`、connected=`50`，`assembler.hpp:692-694`；Rust 另设 min_len=`max(max_kmer, paired_insert_n50)`，`assembler.rs:408`）——read 集逐轮递减 | **全部 reads + 上一轮 unitig 序列**（metaMDBG §4.1.1）——数据只增不减 |
 | 上一轮结果的反馈 | **contig 序列**：`ConverToSContigAndMarkVisited` 把旧 contig 的 k-mer 标记 visited（`assembler.hpp:730`），`GenerateNewSeeds` 只从**未 visited** 节点组装（`graphdigger.hpp:2871`），`ExtendContigsJob` 再从旧 contig 边缘 k-mer 扩展（`graphdigger.hpp:3226`） | **unitig 图 + 序列**：unitig 进计数表改 solid 集，图结构经跨接验证/回灌参与下一轮 |
 | k 序列 | min→max 等距（`steps` 默认 11，`assembler.hpp:263-268`），长 insert 另加 `[1.25×max_kmer, 中点, insert_N50]` 三轮（`:286-289`） | metaMDBG 式逐 +1（k′-min-mer）或 `--kmer auto` 按读长 N50 生成 |
 | bubble/fork 处理 | 默认 **断在 fork**（`ExtendToRight` 的非 SNP 分支即 break，`graphdigger.hpp:2308`）；开 `--allow_snps` 才用 `DiscoverSNPCluster` 前后双向探测、`step==step_back` 一致才跨过（`:2325-2371`） | `bridge_kmer` 跨接验证（跨 unitig 的 k-mer ≥2 才保留边）+ `progressive_filter` 中位 25% cutoff（直链保护）+ v6 **被删分支回灌**（低丰度分支继续参与） |
@@ -385,6 +394,49 @@ de Bruijn 图遍历启发式：
   multik v6 回灌保留低丰度分支但不合并成多态表示；SKESA 是"前后一致才合并
   为变体 chunk"。要表达菌株/单倍型多态需要引入 `CContigSequence` 的
   chunk+variants 表示，属输出表示层大改，等有真实菌株/宏基因组数据再定。
+
+### 7.3 与 anchr/pgr 的落地现状（2026-08-23 更新）
+
+承接 §7.2 的机制对比，本节按时间线汇总 SKESA 各机制在 pgr / anchr（`asm
+multik`、`asm olc`）中的**落地 / 取舍**状态，标准与其它参考文档一致（对照
+`quorum.md` §6）。落地语义与验证详见 §7.2 及各 design / benchmark / audit 文档。
+
+**已落地**：
+
+| SKESA 机制 | 落地形态 | 日期 / 验证 | 详见 |
+|---|---|---|---|
+| "前驱恰好 1 + 可回退" 扩展不变量（`ExtendToRight`） | `asm multik` v8 `merge_chains` / `recompact_graph` 改为**严格两端唯一**（`out_deg==1 && in_deg==1`），含对称 link 去重（HashSet）修正 | 2026-08-14；G37 mis 0、mismatches 27.7/100kbp（历史最佳）、N50 24,445（-8% 宁断勿嵌合代价）、GF 95.86%（-0.13pp） | `design/asm-multik.md` §4.13、`benchmarks/multik-g37-quast.md` |
+| `steps`（默认 11）迭代轮数 | 验证轮稀疏化：VERIFY_KS 11→3（"71 121 192"）；延伸方向：主 K 池精简、**SKESA 式单 k 快速模式** | 2026-08-17；G37 端到端质量保持（N50 317.5K / GF 99.563 / 0 mis），单主估算 ~20min→~8min | `todo.md`「组装性能优化」 |
+| 排序计数 + 确定性 | pgr `libs/kmer` 是 radix sort 精确计数路线，与 SKESA 排序外部归并同族；"排序保证输出确定"与 pgr 字节级一致硬约束一致 | — | §7 第 6 点 |
+| Rust 移植工程手法 | `enum Kmer` 宏展开、`Storage` 精度分级、排序阈值（>10000 并行 else 串行）、optional CLI feature | — | §7 第 7 点 |
+
+**确认不做 / 明确拒绝**：
+
+- **read 清理（`CleanReads`）**（2026-08-14）：与 multik `remove_unsupported`
+  机制冲突——unitig 反馈以 1× 进计数表，剔除"完全落在 unitig 内"的 reads 后
+  已覆盖区内部 k-mer 计数降到 1×（< `min_count_extend`=2），真实 unitig 被整条
+  误删；提高反馈权重又让嵌合 unitig 自我支撑、嵌合清理失效。SKESA 能清理因其
+  无"内部 k-mer ≥ threshold"一环（靠保守扩展不变量防嵌合），且 multik 耗时瓶颈
+  在 `remove_unsupported` 的 O(总长×k) 而非计数输入量。详见 §7.2。
+
+**暂缓 / 等数据**：
+
+- **`allow_snps` 双向 SNP 簇验证**（2026-08-14）：multik v6 回灌保留低丰度分支
+  但不合并成多态表示；SKESA 需 `CContigSequence` 的 chunk+variants 表示，属输出
+  表示层大改，等真实菌株/宏基因组数据。见 §7.2 与 `todo.md`「SKESA SNP 簇变体
+  优先级」。
+
+**尚未落地的借鉴候选**（低优先，等 `asm` 类功能落地时再取）：
+
+- count 打包（total+branch+plus-fraction 一个 u64）、Node 奇偶编码、8bit 分支位
+  快速找后继：pgr 走 radix 排序 + u128 key，暂未做 de Bruijn 图节点编码
+  （§7 第 1-3 点）；**保守扩展四层 fork 过滤**是 `asm olc` repeat breaking 的
+  覆盖度阈值素材（`design/asm-olc.md` §v1 素材来源，含 `fraction=0.1` 多层过滤
+  与可逆性检查）。
+
+**差异优势**（pgr/anchr vs SKESA）：精确计数（无哈希碰撞）、滚动 2-bit、rayon
+并行；SKESA 的排序外部归并 / bloom+分块哈希是另两条并发/内存路线，大内存或
+超大数据集可对照。
 
 ## 8. 局限
 
