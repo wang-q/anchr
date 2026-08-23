@@ -1,5 +1,7 @@
 //! Overlap detection between paired reads (BBMerge-compatible).
 
+use crate::libs::fq::find_best_ratio;
+
 /// Result of ratio-based overlap detection.
 ///
 /// Mirrors BBMergeOverlapper's `rvector` outputs: `bad` is the integer
@@ -222,67 +224,6 @@ pub fn mate_by_overlap_ratio(
         second_ratio: second_best_ratio,
         second_bad_int,
     }
-}
-
-/// findBestRatio: fast pre-screen for overlap detection.
-#[allow(clippy::too_many_arguments)]
-fn find_best_ratio(
-    a: &[u8],
-    b: &[u8],
-    min_overlap0: usize,
-    min_overlap: usize,
-    min_insert: usize,
-    max_ratio: f32,
-    offset: f32,
-    g_incr: f32,
-    b_incr: f32,
-) -> f32 {
-    let alen = a.len() as i32;
-    let blen = b.len() as i32;
-    let n = b'N';
-    let mut best_ratio = max_ratio + 0.0001;
-    let halfmax = max_ratio * 0.5;
-    let largest = alen + blen - min_overlap as i32;
-    let smallest = min_insert as i32;
-    let mut insert = largest;
-    while insert >= smallest {
-        let istart = if insert <= blen { 0 } else { insert - blen };
-        let jstart = if insert >= blen { 0 } else { blen - insert };
-        let overlap_length = (alen - istart).min(blen - jstart).min(insert);
-        let badlimit = best_ratio * overlap_length as f32 + 20.0;
-        let mut good = 0f32;
-        let mut bad = 0f32;
-        let imax = istart + overlap_length;
-        let mut i = istart;
-        let mut j = jstart;
-        while i < imax && bad <= badlimit {
-            let ca = a[i as usize];
-            let cb = b[j as usize];
-            if ca == cb {
-                if ca != n {
-                    good += g_incr;
-                }
-            } else {
-                bad += b_incr;
-            }
-            i += 1;
-            j += 1;
-        }
-        if bad <= badlimit {
-            if bad == 0.0 && good > min_overlap0 as f32 && good < min_overlap as f32 {
-                return 100.0;
-            }
-            let ratio = (bad + offset) / overlap_length as f32;
-            if ratio < best_ratio {
-                best_ratio = ratio;
-                if good >= min_overlap as f32 && ratio < halfmax {
-                    return best_ratio;
-                }
-            }
-        }
-        insert -= 1;
-    }
-    best_ratio
 }
 
 #[cfg(test)]

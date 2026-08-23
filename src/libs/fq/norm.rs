@@ -18,6 +18,8 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::libs::fq::change_quality;
+
 /// Peak bytes per k-mer while counting one bucket (key + radix scratch +
 /// count-vector capacity).
 const COUNT_BYTES_PER_KMER: f64 = 21.0;
@@ -59,21 +61,6 @@ struct ReadStats {
 const MINQ: u8 = 6;
 
 /// Applies bbduk/bbnorm's default `changequality` normalization on load:
-/// N bases get quality 0 and ACGT bases are raised to a minimum of 2.
-fn change_quality(seq: &[u8], qual: &mut [u8]) {
-    for (i, &b) in seq.iter().enumerate() {
-        if i >= qual.len() {
-            break;
-        }
-        let q = &mut qual[i];
-        if b == b'N' || b == b'n' {
-            *q = 0;
-        } else if matches!(b, b'A' | b'C' | b'G' | b'T' | b'a' | b'c' | b'g' | b't') && *q < 2 {
-            *q = 2;
-        }
-    }
-}
-
 /// Emits canonical k-mers of `seq` whose window contains no N and no base
 /// with quality below `minq` (bbnorm `minq` table filtering; bbnorm's
 /// `minprob` is not applied by the KmerCount table used for `bits=16`). The

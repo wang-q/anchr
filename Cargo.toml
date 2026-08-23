@@ -72,5 +72,9 @@ harness = false
 name = "multik_benchmark"
 harness = false
 
+[[bench]]
+name = "fq_norm_benchmark"
+harness = false
+
 [profile.release]
 lto = true

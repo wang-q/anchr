@@ -14,6 +14,8 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 
+use crate::libs::fq::prob_error;
+
 /// 62-bit k-mer mask for k=31 (2*k bits).
 const KMER_MASK: i64 = (1i64 << 62) - 1;
 /// Default BBTools hash count.
@@ -681,17 +683,6 @@ fn base_to_complement0(b: u8) -> i64 {
         -1 => 0,
         x => x,
     }
-}
-
-/// `align2.QualityTools.PROB_ERROR` (f32, 128 entries).
-fn prob_error() -> [f32; 128] {
-    let mut r = [0f32; 128];
-    for (i, v) in r.iter_mut().enumerate() {
-        *v = (10f64.powf(-0.1 * i as f64)) as f32;
-    }
-    r[0] = 0.75;
-    r[1] = 0.7;
-    r
 }
 
 /// java.util.Random, byte-compatible with the JVM implementation.
