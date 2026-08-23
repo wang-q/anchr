@@ -32,9 +32,9 @@
   `fq-merge-replace.md` §9）：短读 merge 无法区分重复序列重叠与真实 insert
   重叠，reads 层无信号，由 multik 图防御兜底；merge 保留（N50 +54%）；
   真实宏基因组/长读数据到位后重审。
-- `tsv-sample` 固定 `--seed`（2_quorum/2_merge 的 shuffle 目前无种子，
-  down-sampling 随机分桶导致 anchor/merge 运行间波动；暴露出的 dup 问题
-  已修复，见 `asm-olc.md` §14.5.1）。
+- `tsv-sample` 固定 `--seed`：✅ 已完成（2026-08-24，`--static-seed` 加进
+  2_quorum/2_merge/quorum 四处 shuffle 调用，anchor/merge 运行间确定性；
+  暴露出的 dup 问题已修复，见 `asm-olc.md` §14.5.1）。
 - **pgr 侧全量待办/已完成/明确不做清单见 `design/pgr-tasks.md`**（2026-08-23
   新增，含计数复用、supermer 质量门控、建表内存瞬时等）。
 - pgr rev 更新流程 + `.cargo/config.toml` patch 发布差异

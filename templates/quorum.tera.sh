@@ -72,7 +72,7 @@ cat {{ opt.prefix }}.cor.fa |
         OFS="\t"; \
         getline seq; \
         print $0,seq}' |
-    tsv-sample |
+    tsv-sample --static-seed |
     awk '{OFS="\n"; print $1,$2}' \
     > {{ opt.prefix }}.cor.fa.tmp
 mv {{ opt.prefix }}.cor.fa.tmp {{ opt.prefix }}.cor.fa
