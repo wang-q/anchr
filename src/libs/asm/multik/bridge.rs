@@ -209,35 +209,39 @@ pub(crate) fn split_by_bridge(
             offsets.push(offsets.last().unwrap() + u.bases.len().saturating_sub(probe_len - 1));
         }
         debug_assert!(*offsets.last().unwrap() <= u32::MAX as usize);
-        let per_unitig: Vec<Vec<(u128, u32)>> = (0..unitigs.len())
+        let kb = table.key_bytes();
+        let per_unitig: Vec<(Vec<u8>, Vec<u32>)> = (0..unitigs.len())
             .into_par_iter()
             .map(|i| {
                 let u = &unitigs[i];
                 let n = u.bases.len();
                 if n < probe_len {
-                    return Vec::new();
+                    return (Vec::new(), Vec::new());
                 }
                 let start = offsets[i];
-                let mut out = Vec::with_capacity(n - probe_len + 1);
+                let mut out_keys = Vec::with_capacity((n - probe_len + 1) * kb);
+                let mut out_pos = Vec::with_capacity(n - probe_len + 1);
                 let mut km = RollCanon::new(probe_len, &u.bases);
                 for p in 0..=n - probe_len {
                     if p > 0 {
                         km.push_code(base_code(u.bases[p + probe_len - 1]));
                     }
                     let bytes = km.canon().packed_bytes();
-                    let mut buf = [0u8; 16];
-                    buf[16 - bytes.len()..].copy_from_slice(bytes);
-                    out.push((u128::from_be_bytes(buf), (start + p) as u32));
+                    out_keys.extend_from_slice(bytes);
+                    out_pos.push((start + p) as u32);
                 }
-                out
+                (out_keys, out_pos)
             })
             .collect();
-        let mut keys: Vec<(u128, u32)> = Vec::with_capacity(total_windows);
-        for v in per_unitig {
-            keys.extend_from_slice(&v);
+        let mut keys: Vec<u8> = Vec::with_capacity(total_windows * kb);
+        let mut pos: Vec<u32> = Vec::with_capacity(total_windows);
+        for (mut k, mut p) in per_unitig {
+            keys.append(&mut k);
+            pos.append(&mut p);
         }
-        keys.sort_unstable();
-        let counts = table.bulk_counts(&keys);
+        // MSD radix (pgr) instead of quicksort on the (key, pos) pairs.
+        pgr::libs::ds::radix_sort::radix_sort_bytes_par(&mut keys, kb, &mut pos);
+        let counts = table.bulk_counts_sorted(&keys, &pos);
         let debug = std::env::var_os("ANCHR_MULTIK_DEBUG").is_some();
         for (i, (u, &is_branch)) in unitigs.iter().zip(branch.iter()).enumerate() {
             let n = u.bases.len();

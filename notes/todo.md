@@ -68,7 +68,10 @@
   字节一致）；MG1655
   all-masters 峰值仍在 13.1 GB（k=81–128 建表瞬时 + 链并发 unitig
   表，L3 可用 `L3_JOBS=1` 串行规避），进一步需串行化链内计数或 pgr
-  侧优化；滚动窗口位置 hint（gallop）实测
+  侧优化；2026-08-24 批量排序 radix 化落地（probe_stats/split_by_bridge
+  quicksort → pgr `radix_sort_bytes_par`，MG1655 wall 48.3→46.1 s，
+  -4.5%，输出字节一致）；internal_repeat_bridge_split 批量实测无收益
+  已撤销（同节）；滚动窗口位置 hint（gallop）实测
   负优化已撤销、remove_unsupported 批量实测负优化已撤销（教训见
   `benchmarks/multik-complexity.md` 2026-08-23 节）；
 - multik 防 misassembly：bridge 探针长度/阈值调参、<500 bp 碎片输出策略
@@ -77,7 +80,9 @@
   覆盖证据）；
 - `asm olc` 参数验证：overlap 少量错配、不同 k unitig 冗余去重、repeat
   breaking 覆盖度阈值（`references/canu.md` §8）；
-- gz/大输入回归：默认 supermer 路径全链回归 + 峰值内存；
+- gz/大输入回归：✅ 已完成（2026-08-23：gz 等价性 → golden 字节一致；
+  L2 全链 count/N50/Total 与基线一致；G37 全量 gz FASTA 峰值 5.9 GB、
+  原始 FASTQ gz 峰值 2.7 GB，见 `benchmarks/multik-complexity.md`）；
 - 560 bp 碎片 mis 覆盖度门槛（`asm-olc.md` §14.3，`--min-contig-len 1000`
   可滤，可选）。
 

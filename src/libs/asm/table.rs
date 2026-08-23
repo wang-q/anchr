@@ -463,99 +463,37 @@ impl RefineTable {
         self.locate(q).map(|r| self.table.counts[r]).unwrap_or(0)
     }
 
-    /// Bulk counts for the sorted canonical window keys of one sequence:
-    /// `keys` holds `(canonical k-mer as a big-endian u64, flat window
-    /// position)` sorted by key, and the returned vector has one count per
-    /// entry (indexed by the flat position). Merges against the packed
-    /// sorted table in one linear pass instead of one binary search per
-    /// window — the repeat-gate scans (probe_stats / repeat-bridge split)
-    /// query every window of long unitigs, where L×log(U) in-bucket binary
-    /// searches cost more than sorting L keys plus an O(L+U) merge. Only
-    /// valid when `key_bytes == 8` (k in 25..=32), i.e. the REPEAT_K=31
-    /// scans; other k fall back to per-window lookups.
-    pub(crate) fn bulk_counts_u64(&self, keys: &[(u64, u32)]) -> Vec<u32> {
+    /// Bulk counts for the sorted canonical window keys of a batch of
+    /// sequences: `keys` holds the packed key bytes (`key_bytes` per
+    /// window, big-endian order), `payloads` the flat window position, both
+    /// sorted by key; the returned vector has one count per window (indexed
+    /// by the flat position). One linear merge against the packed sorted
+    /// table instead of one binary search per window — the repeat-gate
+    /// scans (probe_stats / split_by_bridge) query every window of long
+    /// unitigs. Callers radix-sort with pgr `radix_sort_bytes_par`.
+    pub(crate) fn bulk_counts_sorted(&self, keys: &[u8], payloads: &[u32]) -> Vec<u32> {
         let kb = self.table.key_bytes();
-        debug_assert_eq!(
-            kb, 8,
-            "bulk_counts_u64 needs 8-byte keys, k={}",
-            self.table.k
-        );
+        debug_assert_eq!(keys.len(), payloads.len() * kb);
         let n_keys = self.table.counts.len();
-        let mut counts = vec![0u32; keys.len()];
+        let mut counts = vec![0u32; payloads.len()];
         let mut ei = 0usize;
         let mut ki = 0usize;
-        while ki < keys.len() {
-            let k = keys[ki].0;
+        while ki < payloads.len() {
+            let k = &keys[ki * kb..(ki + 1) * kb];
             while ei < n_keys {
-                let ek =
-                    u64::from_be_bytes(self.table.keys[ei * kb..(ei + 1) * kb].try_into().unwrap());
+                let ek = &self.table.keys[ei * kb..(ei + 1) * kb];
                 if ek >= k {
                     break;
                 }
                 ei += 1;
             }
-            let cnt = if ei < n_keys {
-                let ek =
-                    u64::from_be_bytes(self.table.keys[ei * kb..(ei + 1) * kb].try_into().unwrap());
-                if ek == k {
-                    self.table.counts[ei]
-                } else {
-                    0
-                }
+            let cnt = if ei < n_keys && &self.table.keys[ei * kb..(ei + 1) * kb] == k {
+                self.table.counts[ei]
             } else {
                 0
             };
-            while ki < keys.len() && keys[ki].0 == k {
-                counts[keys[ki].1 as usize] = cnt;
-                ki += 1;
-            }
-        }
-        counts
-    }
-
-    /// [`Self::bulk_counts_u64`] for keys up to 16 packed bytes (k <= 64):
-    /// each key is a big-endian u128 with zero padding above its `kb`
-    /// bytes, so the u128 order equals the packed byte order. The
-    /// 60-mer probe scans (probe_half=30) use this; longer probes
-    /// (100-mer) fall back to per-window lookups.
-    pub(crate) fn bulk_counts(&self, keys: &[(u128, u32)]) -> Vec<u32> {
-        let kb = self.table.key_bytes();
-        debug_assert!(
-            (1..=16).contains(&kb),
-            "bulk_counts needs k <= 64, k={}",
-            self.table.k
-        );
-        let n_keys = self.table.counts.len();
-        let mut counts = vec![0u32; keys.len()];
-        let mut ei = 0usize;
-        let mut ki = 0usize;
-        let mut buf = [0u8; 16];
-        let key_of = |row: usize, buf: &mut [u8; 16]| -> u128 {
-            buf.fill(0);
-            buf[16 - kb..].copy_from_slice(&self.table.keys[row * kb..(row + 1) * kb]);
-            u128::from_be_bytes(*buf)
-        };
-        while ki < keys.len() {
-            let k = keys[ki].0;
-            while ei < n_keys {
-                let ek = key_of(ei, &mut buf);
-                if ek >= k {
-                    break;
-                }
-                ei += 1;
-            }
-            let cnt = if ei < n_keys {
-                let ek = key_of(ei, &mut buf);
-                if ek == k {
-                    self.table.counts[ei]
-                } else {
-                    0
-                }
-            } else {
-                0
-            };
-            while ki < keys.len() && keys[ki].0 == k {
-                counts[keys[ki].1 as usize] = cnt;
+            while ki < payloads.len() && &keys[ki * kb..(ki + 1) * kb] == k {
+                counts[payloads[ki] as usize] = cnt;
                 ki += 1;
             }
         }

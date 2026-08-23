@@ -198,6 +198,39 @@ L3 门禁默认 2 组并发 ≈ 2×13 GB，内存紧张时 `L3_JOBS=1` 串行。
 排队，且等待链的其余轮内工作也被阻塞）。-14% 峰值换 +160% wall 不值，
 回退（输出全程逐字节一致 `90a243…`）。
 
+## 2026-08-23 深夜：gz/大输入回归（默认 supermer 路径 + 峰值内存）
+
+质量门控统一后（FASTQ 走质量门控 supermer，pgr `d408920`）的 gz/大输入
+回归，全部通过（峰值均在 L2 软上限 20 GB 以内）：
+
+- **gz 等价性**：`MRX40P000/pe.cor.fa` gzip 后 multik auto → 输出与 L1
+  golden 字节一致 `f566e894…`，峰值 1.92 GB（6.1 s）；
+- **L2 全链（multik→olc→extend）**：G37 2890/37655/5951452、MG1655
+  8786/40990/46239657，final 34/275 条，与基线完全一致，0 警告；峰值
+  1.9 / 12.6 GB；
+- **G37 全量 gz FASTA**（`2_illumina/merge/pe.cor.fa.gz`）multik auto：
+  20.2 s / 峰值 5.9 GB（单组口径 N50 9.6k）；
+- **G37 原始 FASTQ gz**（R1+R2，未 merge，k=31,51,81）：11.4 s / 峰值
+  2.7 GB，2830 unitigs，两遍运行输出逐字节一致（`8df5e470…`）。
+
+结论：gz 解压 + 质量门控 supermer + multik 全链无回归；原始 FASTQ（未
+merge）碎片多属预期，流程主输入仍是纠错后 `pe.cor.fa`。
+
+## 2026-08-24：批量排序 radix 化（落地）+ internal_repeat_bridge_split 批量（撤销）
+
+**落地：批量排序 radix 化**。probe_stats（31-mer，u64）与 split_by_bridge
+（60-mer，u128）批量路径的 quicksort（`Vec<(u64/u128, u32)>::sort_unstable`，
+MG1655 ~10% CPU）换 pgr MSD radix：提取改为"打包键字节 + u32 payload"，
+`radix_sort_bytes_par` 排序，`bulk_counts_u64`/`bulk_counts` 合并为通用的
+`bulk_counts_sorted(&[u8], &[u32])`（按 `table.key_bytes()` 字节序线性归并）。
+MG1655 all-masters（-p8）：wall **48.3 → 46.1 s（-4.5%）**，输出逐字节
+一致 `90a243…`；L2 全链门禁基线一致（0 警告，峰值 1.9/13.1 GB）。
+
+**尝试后撤销：internal_repeat_bridge_split 批量**。给逐窗 `get_count_canonical`
+加 probe_stats 同款批量路径（u64 提取 + sort + bulk_counts_u64），MG1655
+wall 持平（48.3 → 48.8 s，噪声内）、峰值略降（13.76 → 13.34 GB，3%），
+收益不足，回退（该函数占比本来就小，符合 todo 预判）。
+
 剩余降峰值方向（未做）：限并发建表数（如 2–3 张，需自写信号量，收益
 待测）；pgr 侧压缩 `build_direct_slices` 的 merge+radix 双份缓冲瞬时
 （超出 anchr 范围）。

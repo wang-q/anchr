@@ -755,34 +755,39 @@ fn probe_stats(unitigs: &[Unitig], table: &RefineTable, window_len: usize) -> Ve
         }
         let total = *offsets.last().unwrap();
         debug_assert!(total <= u32::MAX as usize);
-        let per_unitig: Vec<Vec<(u64, u32)>> = (0..unitigs.len())
+        let per_unitig: Vec<(Vec<u8>, Vec<u32>)> = (0..unitigs.len())
             .into_par_iter()
             .map(|i| {
                 let u = &unitigs[i];
                 let n = u.bases.len();
                 if n < window_len {
-                    return Vec::new();
+                    return (Vec::new(), Vec::new());
                 }
                 let start = offsets[i];
-                let mut out = Vec::with_capacity(n - window_len + 1);
+                let mut out_keys = Vec::with_capacity((n - window_len + 1) * 8);
+                let mut out_pos = Vec::with_capacity(n - window_len + 1);
                 let mut km = RollCanon::new(window_len, &u.bases);
                 for p in 0..=n - window_len {
                     if p > 0 {
                         km.push_code(base_code(u.bases[p + window_len - 1]));
                     }
                     let bytes = km.canon().packed_bytes();
-                    let key = u64::from_be_bytes(bytes[..8].try_into().unwrap());
-                    out.push((key, (start + p) as u32));
+                    out_keys.extend_from_slice(&bytes[..8]);
+                    out_pos.push((start + p) as u32);
                 }
-                out
+                (out_keys, out_pos)
             })
             .collect();
-        let mut keys: Vec<(u64, u32)> = Vec::with_capacity(total);
-        for v in per_unitig {
-            keys.extend_from_slice(&v);
+        let mut keys: Vec<u8> = Vec::with_capacity(total * 8);
+        let mut pos: Vec<u32> = Vec::with_capacity(total);
+        for (mut k, mut p) in per_unitig {
+            keys.append(&mut k);
+            pos.append(&mut p);
         }
-        keys.sort_unstable();
-        let counts = table.bulk_counts_u64(&keys);
+        // MSD radix (pgr) instead of quicksort: the batch sort is ~10% of
+        // MG1655 CPU.
+        pgr::libs::ds::radix_sort::radix_sort_bytes_par(&mut keys, 8, &mut pos);
+        let counts = table.bulk_counts_sorted(&keys, &pos);
         return unitigs
             .iter()
             .enumerate()
