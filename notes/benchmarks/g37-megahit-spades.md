@@ -163,6 +163,19 @@ MRX80P000-001），唯一改动：主 K 从 31..81 扩到 31..121（8 个主 K�
 * 即 mm 上升 = QUAST 对比参考的口径问题，不是 consensus 变差。报告时可
   加一列"reads-vs-contigs 一致率"，或按覆盖 bp 归一化 mm。
 
+**已固化为可复现度量（2026-08-24，`scripts/reads-identity.sh`）**：G37
+MR 链 `anchor.merge.fasta` + 全量纠错 reads `2_illumina/merge/pe.cor.fa.gz`
+（bwa mem，同批 reads 分别回 consensus 与 reference）：
+
+| 回帖目标 | mapped | aligned bp | errors | identity% | errors/100kbp |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| consensus（MR 链） | 470,474 | 131,980,452 | 36,927 | 99.9720 | 28.0 |
+| reference（NC_000908） | 474,308 | 131,936,590 | 287,351 | 99.7822 | 217.8 |
+
+reads 对参考的真实差异 ~218/100 kbp（菌株/测序差异），consensus 对 reads
+仅 ~28/100 kbp——QUAST mm/100 kbp（consensus vs 参考）的大头是参考差异
+而非组装错误。
+
 ## 8. 改进建议（按优先级）
 
 ### P0 模板 k 上限（✅ 2026-08-16 已实现并验证）
@@ -271,11 +284,18 @@ MRX80P000-001），唯一改动：主 K 从 31..81 扩到 31..121（8 个主 K�
 重复区解析到此收敛：reads 二义区保持断开是 0 mis 红线内的正确决策；
 后续仅剩指标口径（下节）与数据相关验证（见 `todo.md`）。
 
-### P2 指标口径
+### P2 指标口径（✅ 2026-08-24）
 QUAST mm/indel 按覆盖 bp 归一化 + 补 reads-vs-consensus 一致率列，避免
-把真实菌株差异当组装错误（§7.1）。另注意 QUAST minimap 对低复杂度区短
-contig（如 K128 桥接 unitig）会漏对齐，报告口径需注明对齐器差异。
-（待做，见 `todo.md`。）
+把真实菌株差异当组装错误（§7.1）。落地：
+* `scripts/reads-identity.sh TARGET.fa READS...`：bwa mem 回帖 → SAM
+  NM/CIGAR → `mapped_reads aligned_bp errors identity% errors/100kbp`
+  （errors = NM 编辑距离；aligned_bp = 参考对齐列 M,=,X,D；identity =
+  1 − errors/aligned_bp）。同批 reads 分别回 consensus 与 reference 即可
+  分离"参考差异"与"consensus 误差"（G37 MR 链实测 28.0 vs 217.8/100kbp，
+  见 §7.1）。
+* 对齐器口径：QUAST（minimap）会漏对齐低复杂度区短 contig（如 K128 桥接
+  unitig），未覆盖 bp 报告可能高估缺口；reads 回帖用 bwa（对短 contig
+  敏感）交叉验证，报告未覆盖 bp 时注明对齐器。
 
 ## 9. 关联
 

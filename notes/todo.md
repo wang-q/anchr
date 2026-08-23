@@ -7,10 +7,10 @@
 
 ## 待实现
 
-- QUAST 口径：mm/indel 按覆盖 bp 归一化 + reads-vs-consensus 一致率列
-  （P2，G37 高 k 链 mm 上升是 reads 与 NC_000908 在低复杂度区的真实差异，
-  非 consensus 劣化）；另注意 QUAST minimap 会漏对齐低复杂度区短 contig，
-  报告未覆盖 bp 时需注明对齐器口径——`g37-megahit-spades.md` §8。
+- QUAST 口径：✅ 已完成（2026-08-24，`scripts/reads-identity.sh`：bwa
+  回帖 → NM/CIGAR → identity%/errors-per-100kbp；G37 MR 链 reads→consensus
+  28.0 vs reads→reference 217.8/100kbp，证明 mm 大头是真实参考差异；QUAST
+  minimap 漏对齐短 contig 的口径已注明——`g37-megahit-spades.md` §7.1/§8）。
 
 ## 挂账 / 待决
 
