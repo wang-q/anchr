@@ -503,7 +503,8 @@ reads（每覆盖度子集）
 * **`asm anchor` 边界校正**：contig 两端 readl/2 窗口线性缩放，GF
   95.79 → 95.99%。
 
-完全可复现仍可给 `tsv-sample` 加固定 `--seed`（挂账待决，见 `todo.md`）。
+完全可复现的 `tsv-sample` 固定种子已落地（2026-08-24：模板四处 shuffle
+加 `--static-seed`）。
 
 ### 14.6 时间分析（2026-08-15，用户确认可接受）
 

@@ -4,13 +4,12 @@
 > 已完成（供追溯）、明确不做（避免重提）。事实来源为本仓库 notes
 > （`asm-unitig.md` §12、`asm-multik.md`、`benchmarks/multik-complexity.md`、
 > `todo.md`、`project-understanding.md` §8、`references/pgr.md`）与 pgr 仓库
-> （`~/Scripts/pgr`，HEAD = `82d6bf6` = Cargo.toml 锁定 rev）。状态核对：
-> 2026-08-24（晚 2：1.7 已落地，anchr A/B 通过——MG1655 峰值
-> 13.1→10.1 GB；pgr 侧任务全部收敛）。
+> （`~/Scripts/pgr`，HEAD = `cbcd691` = Cargo.toml 锁定 rev）。状态核对：
+> 2026-08-24（1.7 落地 + L3 三数据集 0 mis 验收；pgr 侧任务全部收敛）。
 
 ## 0. 依赖与状态基线
 
-- Cargo.toml 锁定 `pgr = { git, rev = "6a0258455de8153482614218ca31fd0d3b1799f7" }`
+- Cargo.toml 锁定 `pgr = { git, rev = "cbcd691b4933ddf8ffdca132f4906a342eb40ac2" }`
   （即 pgr 当前 HEAD）；本地开发经 `.cargo/config.toml`
   `[patch."https://github.com/wang-q/pgr"] pgr = { path = "../pgr" }` 覆盖。
 - 分层边界：基础层（fmt/qual/pairs/kmer/paf/io/ds/loc/sys/bgzf/par）归 pgr，
@@ -57,7 +56,8 @@ reads），结论：
   radix 已线性最优。
 - **结论**：增量计数与 unitig 表复用均按数据/逻辑关闭，1.1 挂起；等真实
   宏基因组/长读数据或新架构思路再评估。pgr 建议转向 **reads 表建表内存**
-  （supermer 建表瞬时，13.1 GB 峰值大头，与 §1.4 同方向）。
+  （supermer 建表瞬时，13.1 GB 峰值大头，与 §1.4 同方向）——**已由 §1.7
+  完成**（MG1655 峰值 10.1 GB）。
 - **附带修复**：`m ≥ 17` 时 `pack_run` 的 u32 移位溢出 panic → m 校验收紧
   为 `2..=min(16, k-1)`；anchr `--supermer-m` 超限现在友好报错（已验证，
   默认 `minimizer_len ≤ 12` 不受影响）。
@@ -234,7 +234,8 @@ weights 不再"全量收集再合并"双份并存；`PACK_BATCH` 为内存/CPU �
   收益（当前 `min(12,max(5,ceil(k/4)))` 为启发式，非数据自适应）。
 - **真实宏基因组/长读数据到位** → 重审 `fq merge` 嵌合、multik
   tip/weak_link、并行读 gz 等暂缓项（`notes/todo.md` §待验证）。
-- **1.1 落地** → 用 `notes/benchmarks/multik-complexity.md` 的
+- **1.1/1.4 若重新评估**（新数据或新架构思路）→ 用
+  `notes/benchmarks/multik-complexity.md` 的
   Lambda criterion + G37/MG1655 基准复测，输出必须逐字节一致（L1 golden）。
 
 ## 6. 相关文档索引

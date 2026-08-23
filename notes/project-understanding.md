@@ -1,6 +1,8 @@
 # anchr 项目理解
 
-> 整理于 2026-08-13，fq/asm 迁移（`notes/design/fq-asm-migrate.md`）完成后。
+> 整理于 2026-08-13，fq/asm 迁移（`notes/design/fq-asm-migrate.md`）完成后；
+> 2026-08-24 更新（multik 性能/内存收敛、pgr 侧任务收敛、L3 三数据集
+> 0 mis 验收、QUAST 口径落地）。
 > 本文是项目整体理解（架构、命令模块、核心库、现状评估、设计模式），
 > 含各文档的索引与定位，需要时查阅。
 
@@ -189,18 +191,26 @@ dazzler 流水线（overlap/orient/merge 及外部 LAshow/daligner）也已废�
   基准验证 sweep 路径快 2-30×）；
 - 基础设施与 pgr 对齐：AGENTS.md、rust-toolchain、CI（zigbuild）、
   notes 结构（design/references/audit/benchmarks）、`docs/` 用户文档。
+- multik 性能/内存收敛（2026-08-23/24）：DFA 双窗口、批量查询、批量排序
+  radix 化、supermer 建表内存压缩（pgr `cbcd691`）——MG1655 all-masters
+  峰值 13.1 → 10.1 GB、wall 持平、输出逐字节一致；L1/L2/L3 门禁全绿
+  （G37/MG1655/DH5alpha 三数据集 0 mis，2026-08-24）。
+- pgr 侧任务收敛（2026-08-24）：质量门控/`.gzi`/内存压缩完成，计数复用
+  按数据关闭（见 `notes/design/pgr-tasks.md`）。
+- QUAST 口径落地（2026-08-24）：`scripts/reads-identity.sh`（reads-vs-
+  consensus 一致率，G37 MR 链 28.0 vs reference 217.8/100kbp，证明 mm
+  大头是真实参考差异）。
 
 ### 6.2 进行中的（活跃开发）
 
 - 染色体级流程编排（templates 模板链的替换与验证）；
-- `fq range` 对 BGZF 输入依赖 pgr 的 `.gzi` 索引生成（基础层机制，未封装 CLI）。
 
 ### 6.3 待补全的（TODO / 设计阶段）
 
 - ~~迁移收尾~~（2026-08-15 销账：`fq-asm-migrate.md` 已标注"阶段 1-4 均已
   落地"（阶段 4 走"只写文档"路线，pgr 代码保留）、todo/索引已同步）；
-- 既有 warning 清理（`Overlap` dead_code（bin/lib 双份 libs 结构问题）、
-  `refine` 未读字段（2026-08-15 已删 2 处））；
+- ~~既有 warning 清理~~（`Overlap` dead_code、`refine` 未读字段等——
+  clippy `-D warnings` 已全绿，2026-08-24 确认）；
 - ~~部分流程命令（`dep`/`ena`/`template` 链）的外部工具版本核对~~
   （2026-08-15 完成：现代依赖清单见 §7.1，`check_dep.sh` 已更新，必需项
   全在位、已替代工具标注 legacy）。
@@ -287,6 +297,7 @@ dazzler 流水线（overlap/orient/merge 及外部 LAshow/daligner）也已废�
 | `asm-multik.md` | multi-k 迭代组装（unitig 图跨轮验证，借鉴 metaMDBG；无 N 染色体核心方向；§9 防 misassembly（bridge_filter/split_by_bridge）、§10 metaMDBG 对比，2026-08-15 并入） |
 | `fq-validation.md` | fq 前处理验证计划（2026-08-15：与老流程 reads 准备阶段逐一对账 + P0-P5 行动计划） |
 | `fq-qc.md` | 自有 QC 方案设计（FastQC/Falco 双参考，M1-M4 里程碑；`fq qc` 命令） |
+| `pgr-tasks.md` | pgr 侧待办清单（anchr 视角：已完成/挂起/明确不做 + 1.7 内存压缩 A/B，2026-08-23 新增） |
 
 ## 11. 外部工具参考索引（notes/references/）
 

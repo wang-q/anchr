@@ -14,7 +14,7 @@ pangenome（PAF 图）、距离计算、绘图等。定位是"通用原语工具
 
 anchr 以三种方式依赖 pgr：
 
-1. **crate 依赖（基础层）**：`pgr = { git, rev = "aa63388..." }` 锁定
+1. **crate 依赖（基础层）**：`pgr = { git, rev = "cbcd691..." }` 锁定
    （[Cargo.toml](../../Cargo.toml)），格式 I/O、Phred、k-mer、PAF、io/ds/loc/sys
    等基础设施直接 `use pgr::libs::*`；
 2. **外部命令（流程胶水）**：`pgr fa split/range`、`pgr kmer hist` 等仍在模板
