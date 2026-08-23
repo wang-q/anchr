@@ -374,6 +374,13 @@ step).
 anchr asm layout <paf> <infiles>... -o layout.tsv
 ```
 
+### Options
+
+*   `-o, --outfile <file>`: Output layout TSV filename (default: stdout).
+*   `--filter-contained`: Drop unitigs fully contained in a longer unitig
+    before layout (the same redundancy reduction the `asm olc` driver runs
+    internally).
+
 ### Examples
 
 1.  **Layout overlaps from two k values**:
@@ -407,6 +414,9 @@ anchr asm cns <layout.tsv> <infiles>... -o contigs.fa
 
 *   `-o, --outfile <file>`: Output FASTA filename (default: stdout).
 *   `--min-contig-len <int>`: Minimum contig length (default 500).
+*   `--dedup-ratio <float>`: Drop a contig when a longer kept contig covers
+    this fraction of it `(0.0, 1.0]`; 1.0 = exact substring, <1.0 merges
+    boundary-differing near-duplicates (default 1.0).
 
 ### Examples
 

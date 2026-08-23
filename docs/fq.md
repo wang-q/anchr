@@ -19,6 +19,7 @@
 *   `extend`: Extend reads along the k-mer graph (tadpole-compatible).
 *   `norm`: Filter reads by k-mer depth (bbnorm-style cutoff).
 *   `range`: Extract FASTQ records by name or region.
+*   `qc`: Compute reads quality-control statistics (FastQC-compatible).
 *   `trim-qual`: Trim reads by quality score (sickle/cutadapt-style).
 
 ---
@@ -245,6 +246,7 @@ anchr fq clean [OPTIONS] <infiles>...
 Options identical to their bbduk counterparts are not annotated; renamed
 options show the bbduk name in parentheses.
 
+*   `-o, --outfile <file>`: Output filename (default: stdout).
 *   `--ref <file>`: Reference FASTA of adapters/contaminants. Omit it to
     skip all k-mer operations and only quality-trim/filter.
 *   `-k, --k <int>`: K-mer size (default 23).
@@ -341,6 +343,7 @@ anchr fq filter [OPTIONS] <infiles>...
 
 ### Options
 
+*   `-o, --outfile <file>`: Output filename (default: stdout).
 *   `--ref <file>`: Reference FASTA of contaminants/adapters (required).
 *   `-k, --k <int>`: K-mer size (default 27, the anchr `matchk`).
 *   `--min-k <int>`: Minimum short k-mer size at read ends;
@@ -604,6 +607,7 @@ anchr fq ec-kmer [OPTIONS] <infiles>...
 
 ### Options
 
+*   `-o, --outfile <file>`: Output filename (default: stdout).
 *   `-k, --kmer <int>`: K-mer length (default 31; up to 128, the k-mer key
     table limit).
 *   `--min-prob <float>`: Ignore k-mers below this error-free probability
@@ -704,6 +708,7 @@ anchr fq extend [OPTIONS] <infiles>...
 
 ### Options
 
+*   `-o, --outfile <file>`: Output filename (default: stdout).
 *   `-k, --kmer <int>`: K-mer length (default 31; up to 128, the k-mer key
     table limit).
 *   `--el <int>`: Extend to the left by at most this many bases (default
@@ -730,3 +735,39 @@ anchr fq extend [OPTIONS] <infiles>...
     ```
 
 ---
+
+## qc
+
+Computes reads quality-control statistics with a FastQC-compatible output
+layout: `fastqc_data.txt` (per-module data), `summary.txt`
+(pass/warn/fail) and optionally `fastqc_report.html` (FastQC-style report).
+Each input file gets its own `<outdir>/<input>_fastqc/` directory. Replaces
+the external `fastqc` call of the anchr `2_fastqc` step (see
+`notes/design/fq-qc.md` for the design and `notes/benchmarks/qc-bench.md`
+for the benchmark against FastQC/Falco).
+
+```bash
+anchr fq qc <infiles>... -o qc_out
+```
+
+### Options
+
+*   `-o, --outdir <dir>`: Output directory, created if missing
+    (default `.`).
+*   `-p, --parallel <int|auto>`: Worker threads (default: logical CPU
+    count).
+*   `-f, --format <txt|html|both>`: Output format; `txt` writes
+    `fastqc_data.txt` + `summary.txt`, `html` adds the report (default
+    `txt`).
+
+### Examples
+
+1.  **Basic QC of one file**:
+    ```bash
+    anchr fq qc R1.fq.gz -o qc_out
+    ```
+
+2.  **HTML report for all inputs**:
+    ```bash
+    anchr fq qc R1.fq.gz R2.fq.gz -o qc_out --format both
+    ```

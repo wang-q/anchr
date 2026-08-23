@@ -11,8 +11,9 @@ pub fn make_subcommand() -> Command {
             r###"
 This command assembles reads into contigs through the k-mer graph, reproducing
 the BBTools `tadpole.sh` contig mode (the default mode when no `ecc`/`extend`
-flag is set): k-mers are counted with a quality gate (`--min-prob`), contigs
-are seeded from k-mers above a depth threshold and extended greedily in both
+flag is set): k-mers are counted with a quality gate, contigs are seeded
+from k-mers above a depth threshold (`--min-count-seed`) and extended
+greedily in both
 directions, stopping at branches and dead ends. This replaces the tadpole
 assembly steps of the anchr `2_insert_size` and `unitigs` flows.
 
