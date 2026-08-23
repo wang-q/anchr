@@ -35,11 +35,13 @@
 - `tsv-sample` 固定 `--seed`（2_quorum/2_merge 的 shuffle 目前无种子，
   down-sampling 随机分桶导致 anchor/merge 运行间波动；暴露出的 dup 问题
   已修复，见 `asm-olc.md` §14.5.1）。
+- **pgr 侧全量待办/已完成/明确不做清单见 `design/pgr-tasks.md`**（2026-08-23
+  新增，含计数复用、supermer 质量门控、建表内存瞬时等）。
 - pgr rev 更新流程 + `.cargo/config.toml` patch 发布差异
   （`project-understanding.md` §8.1）；
 - pgr supermer 质量门控：落地后 FASTQ 可去掉 direct 回退
   （`asm-unitig.md` §12.1）；
-- pgr 并行读 gz（`asm-unitig.md` §12.3，风险>收益暂缓）；
+- pgr 并行读 gz：明确不做（pgr 2026-08-09 用户裁定，见 `pgr-tasks.md` §3）；
 
 ## 待验证 / 等数据到位
 
@@ -56,7 +58,14 @@
   canonical、link is_solid 短路、prog 度数重算、probe_stats 条件化、
   median/分位 selection、**probe_stats + split_by_bridge 批量查询
   （MG1655 127→48 s，2.6×；表 >2M keys 自适应）**（Lambda -11.4%，
-  G37 CPU -9%，输出字节级一致）；滚动窗口位置 hint（gallop）实测
+  G37 CPU -9%，输出字节级一致）；2026-08-23 晚临时打点定位 multik
+  峰值阶段（替换 heaptrack：`heaptrack_inter` 解析三度 OOM 76–88 GB；
+  打点工具提交前已移除）+ 两项减峰（单 master final probe 先建：
+  MG1655 k31 3.4→3.1 GB；BUILD_WINDOW 3→2：G37 2.0→1.8 GB；均输出
+  字节一致）；MG1655
+  all-masters 峰值仍在 13.1 GB（k=81–128 建表瞬时 + 链并发 unitig
+  表，L3 可用 `L3_JOBS=1` 串行规避），进一步需串行化链内计数或 pgr
+  侧优化；滚动窗口位置 hint（gallop）实测
   负优化已撤销、remove_unsupported 批量实测负优化已撤销（教训见
   `benchmarks/multik-complexity.md` 2026-08-23 节）；
 - multik 防 misassembly：bridge 探针长度/阈值调参、<500 bp 碎片输出策略

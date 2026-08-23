@@ -53,6 +53,10 @@ mis 不在此层判定（单组 mis 属预期，由多组 anchor 投票消解）
 > mis 为硬红线。工作目录默认 `/tmp/asm-gate-full/<ds>`（可 `FULL_WORK=`
 > 覆盖），已完成的各组 anchor 会被复用，避免每次重跑 multik。
 >
+> L3 默认 2 组并发（`L3_JOBS=1` 可串行）：单组 multik 峰值 ~13 GB
+> （MG1655/DH5alpha，-p 16），并发 N 组即约 N×13 GB；内存紧张或机器
+> 忙时请降 `L3_JOBS`，避免 OOM。
+>
 > 2026-08-20 L3 全链重跑（三数据集）：三者 #mis 均 0，MG1655 与
 > DH5alpha 逐指标与上表一致；G37 现为 **10 contigs**（merge 用
 > `--min-contig-len 1000` 丢弃早前未过滤纪录中包含的 3 条 <1000bp 尾部

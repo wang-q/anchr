@@ -89,6 +89,19 @@ pub(crate) fn assemble_one(
         Master::from_unitigs(unitigs, k0)
     };
 
+    // Longer reads-only table for the final link re-verification only (see
+    // [`FINAL_PROBE_HALF`]). Built before the 60-mer probe: its super-mer
+    // sort transient is the single-master peak, so it runs against the
+    // smallest live set (MG1655 k31 peak 3.4 -> 3.1 GB, output unchanged).
+    let t = std::time::Instant::now();
+    let final_probe_table = RefineTable::build_supermer_slices(&read_seqs, FINAL_PROBE_HALF * 2)?;
+    if timing {
+        eprintln!(
+            "final probe table k={} build: {:.3}s",
+            FINAL_PROBE_HALF * 2,
+            t.elapsed().as_secs_f64()
+        );
+    }
     // Reads-only probe table (probe_half*2-mers), shared by every round's
     // bridge_filter and the final split/bridge validation: its inputs never
     // change between rounds, so it is built once instead of once per call
@@ -104,17 +117,6 @@ pub(crate) fn assemble_one(
     if timing {
         eprintln!(
             "probe table k={probe_len} build: {:.3}s",
-            t.elapsed().as_secs_f64()
-        );
-    }
-    // Longer reads-only table for the final link re-verification only (see
-    // [`FINAL_PROBE_HALF`]).
-    let t = std::time::Instant::now();
-    let final_probe_table = RefineTable::build_supermer_slices(&read_seqs, FINAL_PROBE_HALF * 2)?;
-    if timing {
-        eprintln!(
-            "final probe table k={} build: {:.3}s",
-            FINAL_PROBE_HALF * 2,
             t.elapsed().as_secs_f64()
         );
     }
@@ -338,7 +340,7 @@ pub(crate) fn assemble_all_masters(
                 let mut buffered: Vec<Option<std::sync::Arc<RefineTable>>> = vec![None; ks.len()];
                 let mut next = 0usize;
                 let mut spawned = 0usize;
-                const BUILD_WINDOW: usize = 3;
+                const BUILD_WINDOW: usize = 2;
                 rayon::scope(|s| -> anyhow::Result<()> {
                     while next < ks.len() {
                         while spawned < ks.len() && spawned < next + BUILD_WINDOW {

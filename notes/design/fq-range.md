@@ -164,11 +164,12 @@ FASTQ 双端数据的 name 有三种常见模式：
 rejects_outfile_2_without_pair。交错输入单文件输出保持交错的路径由
 `#n` 消歧 + 顺序保持保证（§5.4）。
 
-**已完成（2026-08-15）**：BGZF 输入 `.gzi` **自动生成**——`fq range`
-检测 BGZF（`pgr::is_bgzf`）且 `.gzi` 缺失或旧于输入时，调用
-`pgr::libs::bgzf::build_gzi_index` 自动构建，无需外部 `pgr fa gz
---index` / bgzip 步骤。测试 `command_fq_range_bgzf_autobuilds_gzi`；
-真实 bgzip 文件端到端验证通过（无 `.gzi` → 自动生成 + 提取正确）。
+**已完成（2026-08-15，2026-08-23 移交 pgr）**：BGZF 输入 `.gzi` **自动
+生成**——原为 `fq range` 检测 BGZF 后手动补建（`pgr::libs::bgzf::
+build_gzi_index`，无外部 `pgr fa gz --index` / bgzip 步骤）；pgr
+`aa63388` 已把 `ensure_gzi` 收进 `open_indexed`/`open_fq_indexed`
+（stale/force 同 `.loc` 规则），anchr 侧绕行代码已移除，rev 升至
+`aa63388`。测试 `command_fq_range_bgzf_autobuilds_gzi` 继续覆盖。
 
 ## 8. 一期实现记录（2026-08）
 

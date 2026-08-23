@@ -240,15 +240,15 @@ run_full() {
         all) run_full g37; run_full mg1655; run_full dh5alpha ;;
         g37)
             note "L3 full: G37 (7 groups)"
-            chain_group g37 "$G37_DATA" "$FULL_WORK/g37" 2 "$G37_GROUPS"
+            chain_group g37 "$G37_DATA" "$FULL_WORK/g37" "${L3_JOBS:-2}" "$G37_GROUPS"
             merge_and_quast g37 "$FULL_WORK/g37" "$REF/g37/genome.fa" "$G37_GROUPS" ;;
         mg1655)
             note "L3 full: MG1655 (gate 5 groups of 13)"
-            chain_group mg1655 "$MG1655_DATA" "$FULL_WORK/mg1655" 2 "$MGDH_ALL_GROUPS"
+            chain_group mg1655 "$MG1655_DATA" "$FULL_WORK/mg1655" "${L3_JOBS:-2}" "$MGDH_ALL_GROUPS"
             merge_and_quast mg1655 "$FULL_WORK/mg1655" "$REF/mg1655/genome.fa" "$MG_GROUPS" ;;
         dh5alpha)
             note "L3 full: DH5alpha (13 groups, no cv)"
-            chain_group dh5alpha "$DH5_DATA" "$FULL_WORK/dh5alpha" 2 "$MGDH_ALL_GROUPS"
+            chain_group dh5alpha "$DH5_DATA" "$FULL_WORK/dh5alpha" "${L3_JOBS:-2}" "$MGDH_ALL_GROUPS"
             merge_and_quast dh5alpha "$FULL_WORK/dh5alpha" "$REF/dh5alpha/genome.fa" "$MGDH_ALL_GROUPS" ;;
         *) fail "unknown dataset '$which'"; return ;;
     esac

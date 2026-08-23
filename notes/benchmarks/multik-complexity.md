@@ -163,3 +163,41 @@ supermer 计数 ~19%
 * **anchr 侧已近极限、计数本体在 pgr**（`unitig-bench.md` 2026-08-14
   结论）：supermer ~19% + radix ~17% 的优化需要 pgr 侧推进或架构级
   minimizer 复用；anchr 内能做的是减少查询次数与内存。
+
+## 2026-08-23 晚：轻量内存打点 + 两项减峰（替换 heaptrack）
+
+heaptrack 解析阶段（`heaptrack_inter`）三度 OOM（anon RSS 76–88 GB，
+dmesg 21:59/22:04/22:16）——是 profiler 本身而非 anchr（k31 实测峰值
+仅 3.1 GB）。改用临时进程内打点（读 `/proc/self/status` 的 VmRSS/VmHWM，
+按阶段打印 rss/peak，覆盖单/多 master 全阶段）定位峰值阶段；该打点
+仅为本次调查所用，提交前已移除（正式调试开关仍为既有的
+`ANCHR_MULTIK_TIMING`/`ANCHR_SM_TIMING`）。实测输出逐字节不变。
+
+两项减峰（均实测输出逐字节一致）：
+
+1. **assemble_one（单 master）final probe 先建**：k=100 表建表瞬时
+   开销最大（MG1655 k31 建表 transient ≈ 2.1 GB），改在 live set 最小
+   时最先建（final→probe→repeat，原先 probe→final→repeat）。MG1655
+   k31 峰值 3438 → 3088 MiB（`/usr/bin/time` 3,520,644 → 3,162,876
+   kB），-10%。
+2. **all-masters `BUILD_WINDOW` 3→2**：G37 峰值 2.0 → 1.8 GB（smoke
+   实测）；MG1655 峰值不变（13.1 GB）。`BUILD_WINDOW=1` 亦无进一步
+   收益（13.67 vs 13.76 GB）——MG1655 峰值不在 builder 前瞻窗口。
+
+**MG1655 all-masters 峰值阶段定位（临时打点实测）**：k=81 pass0 后 rss
+跳到 9.1 GB、k=101 pass0 后 10.3 GB、k=121 pass0/rounds 时峰值 13.44
+GB——即中段 k（81–128）的 reads 表建表瞬时 + 10 条 chain 每轮各自的
+unitig 表（`build_direct_slices`，每张 ~175–300 MB）并发合计；-p 8 与
+-p 16 峰值相同，wall 均 ~48 s，输出 `90a243…` 与改动前逐字节一致。
+L3 门禁默认 2 组并发 ≈ 2×13 GB，内存紧张时 `L3_JOBS=1` 串行。
+
+**尝试后撤销：per-chain unitig 计数串行化**：给 `Master::round`/`cut`
+的 `build_direct_slices` 加共享 `Mutex<()>`（10 条 chain 同一时刻只允许
+一张 unitig 表在建）。MG1655 all-masters：峰值 13.1 → 11.3 GB
+（-1.8 GB），但 wall 47.9 → 125.3 s（+77 s，串行化后每轮 10 次建表
+排队，且等待链的其余轮内工作也被阻塞）。-14% 峰值换 +160% wall 不值，
+回退（输出全程逐字节一致 `90a243…`）。
+
+剩余降峰值方向（未做）：限并发建表数（如 2–3 张，需自写信号量，收益
+待测）；pgr 侧压缩 `build_direct_slices` 的 merge+radix 双份缓冲瞬时
+（超出 anchr 范围）。

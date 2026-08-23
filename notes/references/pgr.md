@@ -14,7 +14,7 @@ pangenome（PAF 图）、距离计算、绘图等。定位是"通用原语工具
 
 anchr 以三种方式依赖 pgr：
 
-1. **crate 依赖（基础层）**：`pgr = { git, rev = "508a9f3..." }` 锁定
+1. **crate 依赖（基础层）**：`pgr = { git, rev = "aa63388..." }` 锁定
    （[Cargo.toml](../../Cargo.toml)），格式 I/O、Phred、k-mer、PAF、io/ds/loc/sys
    等基础设施直接 `use pgr::libs::*`；
 2. **外部命令（流程胶水）**：`pgr fa split/range`、`pgr kmer hist` 等仍在模板
@@ -342,8 +342,9 @@ anchr 直接 `use pgr::reader/writer/...` 即可。
    - `is_bgzf` 读前 18 字节判断（gzip magic + `1f 8b 08 04` + XLEN=6 + `BC`）；
    - BGZF 支持 seek + `.gzi` 块索引，普通 gzip 不可 seek（`fq range` 对普通 gzip
      明确报错"only plain text and BGZF (.gz) files support range extraction"）；
-   - `cmd/fq/range.rs` 遇到 BGZF 输入且 `.gzi` 缺失/过期时自动 `build_gzi_index`，
-     无需用户先跑 bgzip（这是 anchr 侧补的基础层缺口）。
+   - `open_indexed`/`open_fq_indexed` 已内置 `ensure_gzi`（缺失/stale/
+     `force_update` 判定与 `.loc` 同规则，pgr `aa63388`）；anchr `fq range`
+     原先的手动 `build_gzi_index` 绕行已移除。
 
 4. **Phred 检测启发式**：`detect_quality_base` 用 BBDuk flip-flop（质量隐含 Q>54
    翻到 +64、Q<-5 翻回 +33、读长 ≥200bp 强制 +33、两次翻转回退 +33），与 BBTools
@@ -399,6 +400,7 @@ anchr 直接 `use pgr::reader/writer/...` 即可。
 ## 6. 相关文档索引
 
 - pgr 侧盘点（对 anchr）：`~/Scripts/pgr/notes/references/anchr.md`
+- pgr 侧待办清单（anchr 视角）：`../design/pgr-tasks.md`
 - pgr 设计稿：`~/Scripts/pgr/notes/design/seq-reader.md`（FAFQ 读取器）、
   `kmer.md`（k-mer 表）、`runlist.md`（runlist/loc）
 - pgr 格式规范：`~/Scripts/pgr/docs/formats/`（axt/chain/cigar/kmer/lav/net/psl/twobit）
