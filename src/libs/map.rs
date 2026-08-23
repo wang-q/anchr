@@ -13,6 +13,8 @@ use pgr::libs::nt::rev_comp;
 use rayon::prelude::*;
 use std::io::Write;
 
+use crate::libs::{lower_bound, upper_bound};
+
 /// One reference contig (name + sequence).
 pub struct RefRecord {
     pub name: String,
@@ -91,36 +93,6 @@ pub fn build_index(refs: &[RefRecord], k: usize) -> Result<MapIndex> {
     }
     radix_sort_bytes(&mut keys, key_bytes, &mut payloads);
     Ok(MapIndex { keys, payloads })
-}
-
-/// First index whose packed key is `>= key`.
-fn lower_bound(keys: &[u8], key_bytes: usize, key: &Kmer) -> usize {
-    let mut lo = 0usize;
-    let mut hi = keys.len() / key_bytes;
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        if &keys[mid * key_bytes..(mid + 1) * key_bytes] < key.to_bytes() {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
-}
-
-/// First index whose packed key is `> key`.
-fn upper_bound(keys: &[u8], key_bytes: usize, key: &Kmer) -> usize {
-    let mut lo = 0usize;
-    let mut hi = keys.len() / key_bytes;
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        if &keys[mid * key_bytes..(mid + 1) * key_bytes] <= key.to_bytes() {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
 }
 
 /// Maps all reads from `read_paths` and writes the SAM outputs.

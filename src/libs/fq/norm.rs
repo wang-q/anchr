@@ -222,16 +222,7 @@ fn read_stats(rec: &SeqRecord, table: &KmerTable, opts: &NormOptions) -> ReadSta
 /// Table count of `key`, or 0 when absent (packed byte binary search).
 fn table_count(table: &KmerTable, key: &Kmer) -> u32 {
     let kb = table.key_bytes();
-    let mut lo = 0usize;
-    let mut hi = table.counts.len();
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        if &table.keys[mid * kb..(mid + 1) * kb] < key.to_bytes() {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
+    let lo = crate::libs::lower_bound(&table.keys, kb, key);
     if lo < table.counts.len() && &table.keys[lo * kb..(lo + 1) * kb] == key.to_bytes() {
         table.counts[lo]
     } else {
@@ -248,19 +239,27 @@ fn score_cov(cov: &[u32], opts: &NormOptions) -> ReadStats {
         };
     }
     let mut cov = cov.to_vec();
-    cov.sort_unstable();
     let covlast = cov.len() - 1;
-    let high = cov[((covlast as f64) * 0.10) as usize];
-    let true_depth = cov[((covlast as f64) * 0.46) as usize] as i64;
-    let mindepth = opts.min_depth.max((high / 125) as usize);
-    let mut above_limit = covlast as i64;
-    while above_limit >= 0 && cov[above_limit as usize] < mindepth as u32 {
-        above_limit -= 1;
+    // Quantile selection instead of a full sort: `select_nth_unstable` places
+    // only the requested element (left <= it <= right), so pick the larger
+    // index (46%) first and then the smaller one (10%).
+    let i_td = ((covlast as f64) * 0.46) as usize;
+    cov.select_nth_unstable(i_td);
+    let true_depth = cov[i_td] as i64;
+    let i_hi = ((covlast as f64) * 0.10) as usize;
+    if i_hi != i_td {
+        cov.select_nth_unstable(i_hi);
     }
+    let high = cov[i_hi];
+    let mindepth = opts.min_depth.max((high / 125) as usize);
     let mut depth_al = -1;
-    let min_kmers = 15usize;
-    if above_limit + 1 >= min_kmers as i64 || (above_limit >= 0 && min_kmers > cov.len()) {
-        depth_al = cov[((above_limit as f64) * 0.46) as usize] as i64;
+    // The original loop walked down from the sorted tail while counts were
+    // below mindepth; since the array is ascending, it stops at covlast iff
+    // any count reaches mindepth, else -1 (no quantile available).
+    if cov.iter().any(|&c| c >= mindepth as u32) {
+        let i_al = (covlast as f64 * 0.46) as usize;
+        cov.select_nth_unstable(i_al);
+        depth_al = cov[i_al] as i64;
     }
     ReadStats {
         true_depth,
@@ -660,5 +659,53 @@ mod tests {
         assert_eq!(ext_out, mem_out);
         assert!(mem_out.windows(4).any(|w| w == b"@hi9"));
         assert!(!mem_out.windows(4).any(|w| w == b"@lo1"));
+    }
+
+    /// Quantile selection must produce exactly the same stats as a full
+    /// sort, including the mindepth tail count and the second quantile.
+    #[test]
+    fn score_cov_select_matches_sort() {
+        let opts = NormOptions {
+            k: 31,
+            min_depth: 3,
+            mem: None,
+        };
+        let mut rng = 0x9e3779b97f4a7c15u64;
+        for len in [1usize, 2, 5, 14, 15, 31, 80, 200, 500] {
+            for _ in 0..200 {
+                let cov: Vec<u32> = (0..len)
+                    .map(|_| {
+                        rng ^= rng >> 12;
+                        rng ^= rng << 25;
+                        rng ^= rng >> 27;
+                        (rng >> 33) as u32 % 60
+                    })
+                    .collect();
+                let mut sorted = cov.clone();
+                sorted.sort_unstable();
+                let covlast = sorted.len() - 1;
+                let high = sorted[((covlast as f64) * 0.10) as usize];
+                let true_depth = sorted[((covlast as f64) * 0.46) as usize] as i64;
+                let mindepth = opts.min_depth.max((high / 125) as usize);
+                let mut above_limit = covlast as i64;
+                while above_limit >= 0 && sorted[above_limit as usize] < mindepth as u32 {
+                    above_limit -= 1;
+                }
+                let mut depth_al = -1;
+                if above_limit + 1 >= 15 || (above_limit >= 0 && 15 > sorted.len()) {
+                    depth_al = sorted[((above_limit as f64) * 0.46) as usize] as i64;
+                }
+                let expect = ReadStats {
+                    true_depth,
+                    depth_al,
+                };
+                let got = score_cov(&cov, &opts);
+                assert_eq!(
+                    (got.true_depth, got.depth_al),
+                    (expect.true_depth, expect.depth_al),
+                    "len={len} cov={cov:?}"
+                );
+            }
+        }
     }
 }

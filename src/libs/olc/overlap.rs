@@ -12,6 +12,8 @@ use pgr::libs::kmer::canonical_keys;
 use pgr::libs::kmer::key::Kmer;
 use rayon::prelude::*;
 
+use crate::libs::{lower_bound, upper_bound};
+
 /// One pseudo-read (unitig) with its sequence.
 pub struct Unitig {
     /// Unique name (callers must disambiguate across input files).
@@ -252,36 +254,6 @@ fn complement(b: u8) -> u8 {
         b't' => b'a',
         x => x,
     }
-}
-
-/// First index whose packed key is `>= key`.
-fn lower_bound(keys: &[u8], key_bytes: usize, key: &Kmer) -> usize {
-    let mut lo = 0usize;
-    let mut hi = keys.len() / key_bytes;
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        if &keys[mid * key_bytes..(mid + 1) * key_bytes] < key.to_bytes() {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
-}
-
-/// First index whose packed key is `> key`.
-fn upper_bound(keys: &[u8], key_bytes: usize, key: &Kmer) -> usize {
-    let mut lo = 0usize;
-    let mut hi = keys.len() / key_bytes;
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        if &keys[mid * key_bytes..(mid + 1) * key_bytes] <= key.to_bytes() {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
 }
 
 impl Overlap {

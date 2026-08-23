@@ -313,6 +313,9 @@ dazzler 流水线（overlap/orient/merge 及外部 LAshow/daligner）也已废�
 | `cutadapt.md` / `sickle.md` | `fq trim-qual` 算法来源 |
 | `fairy.md` | `fq norm` 大数据方案调研 |
 | `quorum.md` | read 纠错参考（`fq ec-kmer`） |
+| `khmer.md` | `fq norm` 对照（多表 Count-Min Sketch + 在线 diginorm，`fq-trim-replace.md` 承诺，2026-08-24 补齐） |
+| `minimap2.md` | 容错映射参考（minimizer 索引 + 线性 chaining + ksw2；minibwa 同源、QUAST 内部对齐器，2026-08-24 新增） |
+| `quast.md` | 组装质量评估与错装判定权威（5.2.0 源码 + G37 门禁产物，2026-08-24 新增） |
 | `fastqc.md` | reads 质控参考（`2_fastqc.tera.sh`，迁移候选） |
 | `falco.md` | FastQC 的 C++ 仿制实现（QC 方案第二参考，输出兼容） |
 | `anchr-legacy-pipeline.md` | 老手工流程理解（G37 例子：多覆盖度拆分 → 各部分 unitigs/anchors → merge → OLC 拼装（glue/fill）→ spades/megahit 对照；2026-08-15 修正） |
