@@ -61,6 +61,3 @@ Subcommand groups:
 
     Ok(())
 }
-
-// TODO:
-//  Replace `tsv-utils` with `rgr`

@@ -211,13 +211,12 @@ cargo test -- --test-threads=1
 
 - **`clap`**: 命令行参数解析。
 - **`anyhow`**: 错误处理。
-- **`cmd_lib`**: shell 式命令编排（`run_cmd!`）。
-- **`petgraph`**: 图结构 (overlap/merge 图)。
-- **`indexmap`**: 保序 HashMap (名称→id 映射统一模式)。
-- **`intspan`**: 范围与绝对路径等共享工具。
-- **`bio`**: 序列 I/O。
+- **`pgr`**: 基础库（格式 I/O、k-mer、PAF 等；git rev 锁定）。
+- **`rayon`**: 并行。
 - **`tera`**: 模板渲染。
 - **`tempfile`**: 临时目录管理（流程命令在 tempdir 中运行）。
+- 其余直接依赖与 pgr 对齐（itertools/flate2/bstr/memchr/memmap2/lru/
+  env_logger/noodles-sam/serde_json/ureq）。
 
 ## 开发工作流
 

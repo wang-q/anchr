@@ -364,9 +364,11 @@ anchr 直接 `use pgr::reader/writer/...` 即可。
    `scripts/verify-migrate.sh` 双轨核对；本地 patch 的 `../pgr` 可能掩盖漂移，
    发布/CI 前确认 patch 未生效。
 
-9. **依赖对齐**：anchr 的外部 crate（clap/itertools/petgraph/indexmap/cmd_lib/
-   rayon/bstr/memchr/lru/env_logger）版本与 pgr 对齐，避免行为差异
-   （project-understanding §2.3）。
+9. **依赖对齐**：anchr 的外部 crate（clap/itertools/rayon/bstr/memchr/
+   lru/env_logger/noodles-sam/serde_json/ureq 等；`which` 仅测试基础设施）
+   版本与 pgr 对齐，避免行为差异（project-understanding §2.3）；已移除
+   不再使用的 regex/lazy_static/petgraph/layout-rs/indexmap/cmd_lib/
+   path-clean（2026-08-24）。
 
 10. **k-mer 表语义与内存**：
     - `KmerTable` 是 FastK byte 布局（`(k+3)>>2` 字节/键，**升序去重** +

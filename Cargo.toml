@@ -19,8 +19,6 @@ path = "src/anchr.rs"
 [dependencies]
 clap = { version = "4.5.28", features = ["cargo"] }
 anyhow = "1.0.93"
-regex = "1.11.1"
-lazy_static = "1.5.0"
 itertools = "0.14.0"
 flate2 = "1.1.8"
 # Pinned to the pgr commit anchr is built against (migration-era base plus
@@ -30,17 +28,8 @@ flate2 = "1.1.8"
 pgr = { git = "https://github.com/wang-q/pgr", rev = "cbcd691b4933ddf8ffdca132f4906a342eb40ac2" }
 
 tera = "1.20.0"
-# data structure
-# petgraph matches pgr's 0.7.1. rustworkx-core was dropped: merge.rs used it
-# only for connected_components, now implemented locally as `weak_components`.
-petgraph = "0.7.1"
-layout-rs = "0.1.2"
-indexmap = "2.13.0"
-
-which = "7.0.0"
 tempfile = "3.14.0"
-cmd_lib = "1.9.6"
-path-clean = "1.0.1"
+which = "7.0.0"
 rayon = "1.10.0"
 bstr = "1.13.0"
 memchr = "2.8.3"

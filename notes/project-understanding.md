@@ -64,8 +64,11 @@ match app.get_matches().subcommand() {
 - **pgr**：git 依赖 + rev 锁定（发布形态可复现）；本地开发用
   `.cargo/config.toml` 的 `[patch."https://github.com/wang-q/pgr"]` 覆盖为
   `../pgr`（该文件被 gitignore，不随发布）；pgr 基础 API 变更时显式 bump rev。
-- 其余依赖与 pgr 对齐（clap/itertools/petgraph/indexmap/cmd_lib/rayon/bstr/
-  log/lru/env_logger/flate2 等），避免两边因外部 crate 版本出现行为差异。
+- 其余依赖与 pgr 对齐（clap/itertools/rayon/bstr/memchr/memmap2/log/lru/
+  env_logger/flate2/noodles-sam/serde_json/ureq 等），避免两边因外部 crate
+  版本出现行为差异；`which` 仅测试基础设施使用（定位外部命令）。
+  曾用 `regex`/`lazy_static`/`petgraph`/`layout-rs`/`indexmap`/`cmd_lib`/
+  `path-clean` 外部 crate，迁移后源码不再使用，已移除（2026-08-24）。
 - 曾用 `bio`/`intspan` 外部 crate，已移除：序列 I/O 用 `pgr::libs::fmt`，
   区间用 `pgr::libs::ds::IntSpan`，分层覆盖改用 `pgr::libs::runlist`
   （`covered` 命令及 `covered_benchmark` 已废弃，覆盖基准在 pgr 侧）。
