@@ -420,13 +420,15 @@ fn write_mapped<W: Write>(
     rc: bool,
 ) -> Result<()> {
     let flag = if rc { 16 } else { 0 };
+    let mapq = if r.hits.len() == 1 { 255 } else { 0 };
     writeln!(
         w,
-        "{}\t{}\t{}\t{}\t255\t{}M\t*\t0\t0\t{}\t{}",
+        "{}\t{}\t{}\t{}\t{}\t{}M\t*\t0\t0\t{}\t{}",
         r.name,
         flag,
         rname,
         pos + 1,
+        mapq,
         r.seq.len(),
         String::from_utf8_lossy(&r.seq),
         qual_string(&r.qual),
@@ -471,16 +473,23 @@ fn write_pair_mapped<W: Write>(
     };
     let flag1 = 0x1 | 0x40 | flag1 | (rc1 as u16 * 0x10) | (rc2 as u16 * 0x20);
     let flag2 = 0x1 | 0x80 | flag2 | (rc2 as u16 * 0x10) | (rc1 as u16 * 0x20);
+    // MAPQ: both ends uniquely mapped -> 255; any multi-mapping end -> 0.
+    let mapq = if r1.hits.len() == 1 && r2.hits.len() == 1 {
+        255
+    } else {
+        0
+    };
     let same = c1 == c2;
     let rnext1: &str = if same { "=" } else { &refs[c2 as usize].name };
     let rnext2: &str = if same { "=" } else { &refs[c1 as usize].name };
     writeln!(
         w,
-        "{}\t{}\t{}\t{}\t255\t{}M\t{}\t{}\t{}\t{}\t{}",
+        "{}\t{}\t{}\t{}\t{}\t{}M\t{}\t{}\t{}\t{}\t{}",
         r1.name,
         flag1,
         refs[c1 as usize].name,
         p1 + 1,
+        mapq,
         r1.seq.len(),
         rnext1,
         p2 + 1,
@@ -490,11 +499,12 @@ fn write_pair_mapped<W: Write>(
     )?;
     writeln!(
         w,
-        "{}\t{}\t{}\t{}\t255\t{}M\t{}\t{}\t{}\t{}\t{}",
+        "{}\t{}\t{}\t{}\t{}\t{}M\t{}\t{}\t{}\t{}\t{}",
         r2.name,
         flag2,
         refs[c2 as usize].name,
         p2 + 1,
+        mapq,
         r2.seq.len(),
         rnext2,
         p1 + 1,

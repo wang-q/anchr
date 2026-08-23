@@ -186,3 +186,52 @@ release）基线：
 
 2026-08-11：basecov 已整体移出 map（见 §1 更新），不再有内存累计的
 优化议题；派生管道的额外成本是重读一遍 mapped SAM（§2.5）。
+
+## 7. minibwa 借鉴评估（2026-08-24）
+
+对照 [references/minibwa.md](references/minibwa.md)（lh3/minibwa 0.7-r424
+源码分析）对本命令的评估。**核心判断：minibwa 是通用容错比对器
+（bwa-mem × minimap2），本命令是完美匹配专用命令（bbmap perfectmode 替代），
+语义不同，不整套照搬。**
+
+### 7.1 已采纳（2026-08-24 实施）
+
+1. **MAPQ 细化**：唯一 hit → 255；多 hit（ambiguous）→ 0。SAM 规范推荐，
+   对 `sam ihist`/Picard 等下游友好；覆盖度管道不消费 MAPQ，无影响。
+
+**批量 seed 查询：评估后回退，不采纳**。实现 `query_ranges`（块内所有 read 的
+首 k-mer canonical key 排序后对索引 keys 归并扫描）后 A/B 实测退化：
+
+| 场景 | 二分（HEAD） | 批量归并 | 差异 |
+| :--- | :--- | :--- | :--- |
+| criterion 2k reads（Lambda contigs） | 5.92 ms | 7.02 ms | +19% |
+| CLI 200k reads（单端，release） | 0.20 s | 0.29 s | +45% |
+
+原因：批量版需要排序全部 queries（O(M log M) 的 Kmer 内存移动，200k 时
+~47 ms），而索引二分是 O(M log N) 且无内存移动；当 N（参考 keys，~46k）远小于
+M（reads）时归并扫描的 O(N+M) 优势被排序开销吞掉。单测显示归并扫描本身
+（相同 key 分组、边界处理）正确，但性能不达标——按基准纪律回退到逐 read
+二分，仅保留 MAPQ 细化。
+
+### 7.2 将来容错比对器的路线图（暂不做，独立项）
+
+若启动"通用容错比对器"，minibwa 是现成范本，但**不需要 FM-index/SMEM/BWT**
+（那是为变长 seed 灵敏度，工程量高一个量级；组装场景低错误率 reads 用定长
+k-mer + 现有 MapIndex 即可）：
+
+- 线性 chaining（`mb_lchain_dp`）：f/p/v DP + max_iter/max_skip + 回溯，
+  变长 seed 计分 `min(len, span) - gap_pen`，比 bwa 树状简单；
+- 分区 DP（`mb_align1`）：锚点间局部 DP（左/右延伸 + gap 填充 + Z-drop
+  截断），非全长 SW；
+- `mb_ungap`：7-mer + Hough 式对角线投票，候选多时廉价预筛；
+- PE rescue（`mb_matesw`）：一端失败时到伙伴 ±insert 区间重找（insert
+  分布已由 `sam ihist` 支持）。
+
+### 7.3 明确不照搬
+
+- 批量 SMEM 状态机 + prefetch：为 SMEM 提速 ~2.5×，复杂度高；本命令性能
+  非瓶颈，照搬属过度设计。
+- 高重复区"减少努力"（frac_high 惩罚）：与 ambiguous=all 语义冲突
+  （anchors 覆盖度依赖全报），只能做成可选开关，不能改默认。
+- 重复区降级导致的精度取舍：对变体检测成立，对覆盖度统计不成立——覆盖度
+  必须全报。

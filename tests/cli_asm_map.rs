@@ -81,11 +81,13 @@ fn command_asm_map_exact_forward_reverse() {
     assert_eq!(mapped[0][1], "0");
     assert_eq!(mapped[0][2], "ut");
     assert_eq!(mapped[0][3], "11");
+    assert_eq!(mapped[0][4], "255", "unique hit -> MAPQ 255");
     assert_eq!(mapped[0][5], "50M");
     // rev: flag 16 (reverse strand), 1-based pos 31 (ref index 30).
     assert_eq!(mapped[1][0], "rev");
     assert_eq!(mapped[1][1], "16");
     assert_eq!(mapped[1][3], "31");
+    assert_eq!(mapped[1][4], "255", "unique hit -> MAPQ 255");
     // Mismatch and gap reads are unmapped (perfectmode semantics).
     assert_eq!(unmapped.len(), 2);
     assert!(unmapped.iter().any(|f| f[0] == "mm"));
@@ -133,6 +135,9 @@ fn command_asm_map_ambiguous_all() {
     assert_eq!(mapped.len(), 2, "mapped: {mapped:?}");
     assert_eq!(mapped[0][3], "101");
     assert_eq!(mapped[1][3], "151");
+    for m in &mapped {
+        assert_eq!(m[4], "0", "multi-mapping read -> MAPQ 0");
+    }
 }
 
 /// A read shorter than k is unmapped.
@@ -220,6 +225,7 @@ fn command_asm_map_paired() {
     assert_eq!(mapped[0][0], "a");
     assert_eq!(mapped[0][1], "99");
     assert_eq!(mapped[0][3], "11");
+    assert_eq!(mapped[0][4], "255", "both ends unique -> MAPQ 255");
     assert_eq!(mapped[0][6], "=");
     assert_eq!(mapped[0][7], "31");
     assert_eq!(mapped[0][8], "70");
