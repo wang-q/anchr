@@ -242,12 +242,10 @@ impl RefineTable {
                 raw
             })
             .collect();
-        let n: usize = per_chunk.iter().map(Vec::len).sum();
-        let mut keys: Vec<u8> = Vec::with_capacity(n);
-        for mut v in per_chunk {
-            keys.append(&mut v);
-        }
-        let table = pgr::libs::kmer::count::count_keys(keys, k);
+        // Owned-chunks merge + count in one pgr call: each chunk's buffer is
+        // reclaimed as it is appended (same peak as the manual loop, which
+        // pgr now owns; a no-merge iterator API would be the real win).
+        let table = pgr::libs::kmer::count::count_keys_chunks(per_chunk, k);
         Ok(Self {
             table,
             prefix_index: OnceLock::new(),

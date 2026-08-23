@@ -4,12 +4,12 @@
 > 已完成（供追溯）、明确不做（避免重提）。事实来源为本仓库 notes
 > （`asm-unitig.md` §12、`asm-multik.md`、`benchmarks/multik-complexity.md`、
 > `todo.md`、`project-understanding.md` §8、`references/pgr.md`）与 pgr 仓库
-> （`~/Scripts/pgr`，HEAD = `d408920` = Cargo.toml 锁定 rev）。状态核对：
-> 2026-08-23（晚 3：质量门控修复并接入）。
+> （`~/Scripts/pgr`，HEAD = `6a02584` = Cargo.toml 锁定 rev）。状态核对：
+> 2026-08-24（结论：只剩 1.1 值得做且须先设计；1.4/1.6 挂起）。
 
 ## 0. 依赖与状态基线
 
-- Cargo.toml 锁定 `pgr = { git, rev = "aa633883f53c0f58c964e1f04e251e951b489852" }`
+- Cargo.toml 锁定 `pgr = { git, rev = "6a0258455de8153482614218ca31fd0d3b1799f7" }`
   （即 pgr 当前 HEAD）；本地开发经 `.cargo/config.toml`
   `[patch."https://github.com/wang-q/pgr"] pgr = { path = "../pgr" }` 覆盖。
 - 分层边界：基础层（fmt/qual/pairs/kmer/paf/io/ds/loc/sys/bgzf/par）归 pgr，
@@ -20,14 +20,19 @@
 
 ## 1. 待办（pgr 侧需要做的）
 
+> **2026-08-24 结论**：pgr 侧值得动手的只有 **1.1**（性能大头，但复杂，
+> 须先出设计/A/B，勿直接实现）；**1.4、1.6 挂起**（内存/接口优化，不影响
+> anchr 功能）。anchr 当前功能完整、门禁全绿；这些均为锦上添花，等真实
+> 宏基因组/长读数据或性能痛点出现再推亦可。
+
 | # | 事项 | 类别 | 优先级 | 状态 | 引用 |
 | --- | --- | --- | --- | --- | --- |
-| 1.1 | 计数复用 / 按 k 增量计数 | 性能（multik 最大头） | P1 | 待办 | multik-complexity.md；asm-multik.md §性能 |
+| 1.1 | 计数复用 / 按 k 增量计数 | 性能（multik 最大头） | P1 | 待办（唯一值得做；先设计/A/B） | multik-complexity.md；asm-multik.md §性能 |
 | ~~1.2~~ | ~~supermer 质量门控~~ | 语义/性能 | — | ✅ 已完成（pgr `359629f`+`d408920`；anchr 已接入） | 见 §2 |
-| 1.3 | 通用 `(key, u32)` 批量排序 API | 性能 | P2 | 待办/可选 | multik-complexity.md 剩余优化 3 |
-| 1.4 | 分块/迭代器式 count API（压缩建表瞬时） | 内存 | P2 | 待办 | multik-complexity.md 2026-08-23 晚节 |
+| ~~1.3~~ | ~~通用 `(key, u32)` 批量排序 API~~ | 性能 | — | ✅ 已解决（anchr 复用 pgr `radix_sort_bytes_par`，无需 pgr 新 API） | 见 §1.3 |
+| 1.4 | 分块/迭代器式 count API（压缩建表瞬时） | 内存 | P2 | 挂起（`count_keys_chunks` 已接入；内存收益有限） | multik-complexity.md 2026-08-23 晚节 |
 | ~~1.5~~ | ~~`.gzi` 索引生成封装~~ | I/O | — | ✅ 已完成（pgr `aa63388`） | 见 §2 |
-| 1.6 | `KmerTable .pkt` 持久化与 norm 桶表对齐 | 接口 | P3 | 可选 | references/pgr.md §3.6.3/§3.6.5 |
+| 1.6 | `KmerTable .pkt` 持久化与 norm 桶表对齐 | 接口 | P3 | 挂起（可选） | references/pgr.md §3.6.3/§3.6.5 |
 
 ### 1.1 计数复用 / 按 k 增量计数（P1）
 
@@ -40,6 +45,10 @@
   b. unitig 表（`build_direct_slices`）在 unitigs 未变时复用。
 - **约束**：必须保持字节级确定性（L1 smoke golden `f566e894…`）；实现复杂，
   需要先出设计再动。
+- **建议路径（2026-08-24）**：先出设计（增量计数如何保持字节级一致）+
+  小原型 A/B（如 k=31→41 增量 vs 全量），确认 lib 级收益能兑现到 multik
+  **端到端**（历史教训：supermer lib -32% 未完全兑现到 anchr 全流程）后，
+  再决定投入。勿直接开写。
 - **引用**：`notes/benchmarks/multik-complexity.md` 2026-08-23 节（剩余优化
   方向 1）与 `notes/todo.md` §待验证。
 
@@ -68,17 +77,25 @@ supermer vs `--no-supermer` 输出逐字节一致（`8461c998…`）；L1 smoke 
 
 ### 1.3 通用 `(key, u32)` 批量排序 API（P2）
 
-- **背景**：anchr 批量查询（probe_stats / split_by_bridge / bulk_counts）的
-  `(u64/u128, u32)` 排序当前用 quicksort（~9.9% CPU）；pgr 已有字节 radix
-  （`ds::radix_sort::radix_sort_bytes`），但只服务 packed 键字节，没有
-  `(key, u32)` 泛型/LSD 接口。
-- **方向**：pgr 暴露 `(key, u32)` 泛型排序 API；或 anchr 直接复用现有
-  `radix_sort_bytes`（调用方已把 key 转成大端字节，载荷拼排/索引排序即可），
-  此时属 anchr 侧改动，无需 pgr 新 API。
-- **引用**：`notes/benchmarks/multik-complexity.md` 剩余优化方向 3。
+- **结论（✅ 已解决，2026-08-24）**：anchr 侧直接复用 pgr 现有的
+  `ds::radix_sort::radix_sort_bytes_par`——批量路径的提取改为"打包键字节
+  + `u32` payload"（`(u64/u128, u32)` 对换成字节数组 + 位置数组），排序用
+  pgr radix，`bulk_counts_u64`/`bulk_counts` 合并为 `bulk_counts_sorted`。
+  MG1655 wall 48.3 → 46.1 s（-4.5%），输出逐字节一致；**pgr 无需新 API**。
+- **引用**：`notes/benchmarks/multik-complexity.md` 2026-08-24 节。
 
 ### 1.4 分块/迭代器式 count API（压缩建表瞬时，P2）
 
+- **与 1.1 的区别**：1.4 是**单次建表的内存**优化（一个 k、分块 keys 输入
+  如何不拼整块直接计数），范围小、独立、可单独 A/B；1.1 是**多次建表之间
+  的 CPU 复用**（不同 k 之间复用 minimizer/supermer 提取），范围大、须先
+  设计。两者都在 pgr k-mer 计数区，但不是一个任务；1.4 可作 1.1 的
+  "分块计数核心"地基，做 1.4 不等于做 1.1。
+- **进度（2026-08-24）**：pgr `6a02584` 新增 `count_keys_chunks(chunks:
+  Vec<Vec<u8>>, k)`（持有所有权，逐块 append 进合并缓冲）；anchr
+  `build_direct_slices` 的合并循环移交 pgr（少 4 行，输出逐字节一致，
+  MG1655 wall/峰值不变）。**但内部仍是单块 `Vec::append` 合并——峰值
+  2n 不变，内存收益未达成**；真正的"免合并/迭代器式计数"仍未落地。
 - **背景**：`build_direct_slices`（anchr `libs/asm/table.rs`）先并行产出
   per-chunk 键缓冲、再合并成单块 `keys` 交给 pgr `count_keys`——merge 双份
   缓冲 + radix 内部缓冲叠加，瞬时 ~2-3× 表大小；multik all-masters 10 条
@@ -89,6 +106,9 @@ supermer vs `--no-supermer` 输出逐字节一致（`8461c998…`）；L1 smoke 
 - **A/B 记录**：anchr 侧把 10 条 chain 的 unitig 计数串行化（共享 Mutex）可
   降峰值 13.1 → 11.3 GB，但 wall 47.9 → 125.3 s，不值，已回退——根因仍在
   建表瞬时本身，属 pgr 侧（或 anchr 侧 merge 步骤）优化。
+- **结论（2026-08-24）：挂起**。实测证据显示收益有限：串行化方案只省
+  1.8 GB 且 wall 翻倍；`count_keys_chunks` 接入后峰值不变。建议挂起；
+  若未来大内存场景（真实宏基因组）吃紧再评估。
 - **引用**：`notes/benchmarks/multik-complexity.md` 2026-08-23 晚节
   （"尝试后撤销"）。
 
@@ -98,6 +118,8 @@ supermer vs `--no-supermer` 输出逐字节一致（`8461c998…`）；L1 smoke 
   `count::save/load`（`.pkt`：PKTT magic + bincode 头）。
 - **方向**：统一为 pgr `.pkt` 格式，或 pgr 扩展 `.pkt` 支持 norm 的桶表
   语义；低优先，仅在 norm 需要跨进程/跨版本缓存时做。
+- **结论（2026-08-24）：挂起（可选）**。norm 目前无跨进程缓存需求，等有
+  需求再做。
 - **引用**：`notes/references/pgr.md` §3.6.3/§3.6.5。
 
 ## 2. 已完成（pgr 侧已落地，anchr 已接入，供追溯）
@@ -126,10 +148,14 @@ supermer vs `--no-supermer` 输出逐字节一致（`8461c998…`）；L1 smoke 
   rev 升至 `aa63388`。引用：`project-understanding.md` §8 风险 4。
 - **supermer 质量门控**（pgr `359629f` + `d408920`，2026-08-23）：详见
   §1.2——FASTQ 现统一走质量门控 supermer，anchr 去掉 direct 回退。
-- **`count_keys_slices`**（pgr `8071a46`，2026-08-23）：分块计数 API 已提供，
-  anchr 暂不采用——其内部仍先合并全量 keys（`Vec::extend`），与
-  `build_direct_slices` 现状内存相同、无收益；待 §1.4 真正免合并的迭代器式
-  计数落地再评估。
+- **批量排序 radix 复用**（anchr 侧改动，2026-08-24）：probe_stats /
+  split_by_bridge 的 quicksort 换 pgr `radix_sort_bytes_par`（打包键字节 +
+  payload），MG1655 wall -4.5%；§1.3 由此关闭，pgr 无新增 API。
+- **`count_keys_slices`/`count_keys_chunks`**（pgr `8071a46`+`6a02584`，
+  2026-08-23/24）：借用切片版未采用（内部仍 `Vec::extend` 合并）；所有权版
+  `count_keys_chunks` 已接入 `build_direct_slices`（合并循环移交 pgr）。
+  两者内存均与手动合并相同（峰值 2n 不变）；真正免合并的迭代器式计数仍
+  是 §1.4 的核心待办。
 - **fq/asm 迁移**（阶段 1-4，2026-08-15 销账）：pgr 移除 fq/asm/sam 命令，
   anchr 承接业务层；`sam to-rg`/`ihist` 已在 anchr（`src/cmd/sam/`、
   `libs/fmt/sam.rs`），模板 `2_insert_size` 已改用 `anchr asm` 链。
@@ -141,7 +167,8 @@ supermer vs `--no-supermer` 输出逐字节一致（`8461c998…`）；L1 smoke 
   → anchr todo 的"pgr 并行读 gz（暂缓）"同源，除非真实宏基因组/长读场景
   重新评估。
 - **supermer 自动判断**（用户裁定）：pgr 不做 direct/supermer 自动切换；
-  anchr 侧 FASTA 默认 supermer、FASTQ 回退 direct 即为此裁定的落地形态。
+  anchr 侧 FASTA/FASTQ 默认 supermer（FASTQ 走质量门控路径）即为此裁定
+  的落地形态。
 - **碎链 cg 位打包、pgi 长链链化、filterbytile/光学去重**：pgr 已裁定不做，
   与 anchr 无关（略）。
 
@@ -159,13 +186,13 @@ supermer vs `--no-supermer` 输出逐字节一致（`8461c998…`）；L1 smoke 
 
 ## 5. 重新评估门槛
 
-- **supermer 质量门控落地** → 重跑 `asm-unitig.md` §12 基准表，评估 FASTQ
-  去 direct 回退、`--supermer` 转正。
+- **supermer 质量门控落地** → ✅ 已执行（2026-08-23）：重跑 §12 基准表，
+  FASTQ 去 direct 回退，`--supermer` 转正（见 `asm-unitig.md` §12.4）。
 - **pgr 按数据自适应 minimizer（FastK 式 PAD_LEN 训练）** → 重评估短读折叠
   收益（当前 `min(12,max(5,ceil(k/4)))` 为启发式，非数据自适应）。
 - **真实宏基因组/长读数据到位** → 重审 `fq merge` 嵌合、multik
   tip/weak_link、并行读 gz 等暂缓项（`notes/todo.md` §待验证）。
-- **1.1/1.3 任一落地** → 用 `notes/benchmarks/multik-complexity.md` 的
+- **1.1 落地** → 用 `notes/benchmarks/multik-complexity.md` 的
   Lambda criterion + G37/MG1655 基准复测，输出必须逐字节一致（L1 golden）。
 
 ## 6. 相关文档索引
