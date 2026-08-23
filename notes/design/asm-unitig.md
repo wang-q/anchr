@@ -617,6 +617,24 @@ minimizer 扫描（`--supermer --dfa -p8`，runs 2，输出均与默认逐字节
 walk/覆盖度（0.37 s）；计数由 pgr 侧继续优化，覆盖度可在 anchr 侧用
 walk 中累积计数替代二次扫描。
 
+### 12.4 supermer 转正评估（2026-08-23）
+
+质量门控落地（pgr `359629f` + `d408920`）后重跑基准（G37 full
+`2_illumina/merge/pe.cor.fa.gz`，`asm unitig -p 8`，单次；原始 FASTQ 用
+`2_illumina/R1.fq.gz+R2.fq.gz`）：
+
+| 输入/参数 | supermer（默认） | direct（`--no-supermer`） | 输出 |
+| :--- | ---: | ---: | ---: |
+| FASTA k=31 | 1.52 s / 586 MB | 2.15 s / 589 MB | 字节一致 |
+| FASTA k=99 | 1.90 s / 1131 MB | 2.30 s / 1164 MB | 字节一致 |
+| FASTQ 原始 k=31 | 1.84 s / 667 MB | 1.65 s / 478 MB | 字节一致 |
+
+结论：FASTA（流程主输入，纠错后 `pe.cor.fa`）supermer 全面占优（k31
+-29%、k99 -17% wall，RSS 持平/略低）；原始未合并 FASTQ 上质量门控把
+supermer run 切短，wall +12%、RSS +40%，但输出逐字节一致。`--supermer`
+转正为默认计数器（文档去掉 experimental 标注）；`--no-supermer` 保留为
+强制 direct 的逃生口。
+
 <!-- 以下内容并入自 `§13`（2026-08-15 文档合并） -->
 
 ## 13. Unitig 计数分桶调研（minimizer/super-mer）

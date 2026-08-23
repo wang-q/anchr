@@ -132,13 +132,13 @@ anchr asm unitig [OPTIONS] <infiles>...
     (k=31 -18%, k=99 -23% wall vs the bucket-scan walk, byte-identical
     output); kept as an explicit flag for compatibility.
 *   `--no-dfa`: Disable the DFA-state walk and use the bucket-scan walk.
-*   `--supermer`: Experimental: FastK-style super-mer two-stage counting
-    (pgr `kmer::supermer`, adaptive minimizer `min(12, max(5, ceil(k/4)),
-    k-1)`).
-    **Default for FASTA and FASTQ input**: pgr's counter carries the same
-    `min_prob` sliding-window quality gate as the direct path, so FASTQ
-    counts identically without a fallback. `--no-supermer` forces the
-    direct streamed counter.
+*   `--supermer`: FastK-style super-mer two-stage counting (pgr
+    `kmer::supermer`, adaptive minimizer `min(12, max(5, ceil(k/4)),
+    k-1)`). **Default counter** for FASTA and FASTQ: pgr's quality-gated
+    path carries the same `min_prob` sliding-window semantics as the direct
+    counter, so FASTQ counts identically (byte-identical output). On raw
+    unmerged reads the shorter runs can cost a little wall/RSS — use
+    `--no-supermer` to force the direct streamed counter.
 *   `--supermer-m <int>`: Minimizer length for `--supermer` (experimental
     sweep; m=8 is best on G37 k=31, m=12 on k=99).
 *   `--list-files`: Treat `<infiles>` as list files, one sequence file path

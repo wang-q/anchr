@@ -58,9 +58,10 @@ supermer（去 direct 回退）；Cargo.toml rev 升至 `d408920`。
 **验证**：随机 (seq, phred) 对照 direct 逐字节一致（`table.rs`
 `supermer_qual_matches_direct_counting`）；Lambda 20k FASTQ `asm unitig`
 supermer vs `--no-supermer` 输出逐字节一致（`8461c998…`）；L1 smoke 字节
-一致（FASTA 路径不受影响）。触发条件已消除：pgr 修复 + 低质量交替窗口
-测试；后续按 `asm-unitig.md` §12.1 重跑 §12 基准表决定 `--supermer` 转正
-与否。
+一致（FASTA 路径不受影响）。**转正评估（2026-08-23，`asm-unitig.md`
+§12.4）**：G37 full FASTA k31/k99 supermer 全面占优（wall -29%/-17%）；
+原始 FASTQ 字节一致但略慢（wall +12%、RSS +40%）；`--supermer` 转正为
+默认计数器，`--no-supermer` 保留为逃生口。
 
 - **引用**：`notes/design/asm-unitig.md` §12.1（暂缓触发条件 1 已满足）；
   `notes/todo.md`。

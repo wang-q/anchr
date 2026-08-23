@@ -41,8 +41,9 @@
   （`project-understanding.md` §8.1）；
 - pgr supermer 质量门控：✅ 已完成（pgr `359629f` 实现 + `d408920` 修复
   qual 分段 bug；anchr 已接入，FASTQ 去 direct 回退，字节一致验证通过，
-  见 `pgr-tasks.md` §1.2）；待办：重跑 `asm-unitig.md` §12 基准表评估
-  `--supermer` 转正；
+  见 `pgr-tasks.md` §1.2）；✅ 转正评估完成（2026-08-23：FASTA 全面占优、
+  原始 FASTQ 略慢但字节一致，`--supermer` 转正为默认计数器，
+  `--no-supermer` 保留），见 `asm-unitig.md` §12.4；
 - pgr 并行读 gz：明确不做（pgr 2026-08-09 用户裁定，见 `pgr-tasks.md` §3）；
 
 ## 待验证 / 等数据到位
