@@ -5,6 +5,7 @@ use super::master::RollCanon;
 use crate::libs::asm::assemble::{compute_links, Link, Unitig};
 use crate::libs::asm::table::{base_code, Kmer as TdKmer, RefineTable};
 use pgr::libs::nt::rev_comp;
+use rayon::prelude::*;
 
 /// Encodes a base slice into the assembly k-mer key (canonical lookup is
 /// applied by `RefineTable::get_count`).
@@ -187,6 +188,102 @@ pub(crate) fn split_by_bridge(
     let probe_len = probe_half * 2;
     let mut out: Vec<Unitig> = Vec::new();
     let mut out_branch: Vec<bool> = Vec::new();
+    // Batch path: extract every window's canonical probe k-mer as a
+    // big-endian u128, sort, and merge once against the packed table (see
+    // `RefineTable::bulk_counts`) — per-window binary searches dominate on
+    // long unitigs (MG1655 ~10% of CPU). Only for probes up to 64 bp
+    // (u128 keys; the 100-mer final probe falls back) and large tables,
+    // mirroring the probe_stats threshold.
+    let total_windows: usize = unitigs
+        .iter()
+        .map(|u| u.bases.len().saturating_sub(probe_len - 1))
+        .sum();
+    if probe_len <= 64
+        && table.key_bytes() <= 16
+        && table.len() > 2_000_000
+        && total_windows > 100_000
+    {
+        let mut offsets = Vec::with_capacity(unitigs.len() + 1);
+        offsets.push(0usize);
+        for u in unitigs.iter() {
+            offsets.push(offsets.last().unwrap() + u.bases.len().saturating_sub(probe_len - 1));
+        }
+        debug_assert!(*offsets.last().unwrap() <= u32::MAX as usize);
+        let per_unitig: Vec<Vec<(u128, u32)>> = (0..unitigs.len())
+            .into_par_iter()
+            .map(|i| {
+                let u = &unitigs[i];
+                let n = u.bases.len();
+                if n < probe_len {
+                    return Vec::new();
+                }
+                let start = offsets[i];
+                let mut out = Vec::with_capacity(n - probe_len + 1);
+                let mut km = RollCanon::new(probe_len, &u.bases);
+                for p in 0..=n - probe_len {
+                    if p > 0 {
+                        km.push_code(base_code(u.bases[p + probe_len - 1]));
+                    }
+                    let bytes = km.canon().packed_bytes();
+                    let mut buf = [0u8; 16];
+                    buf[16 - bytes.len()..].copy_from_slice(bytes);
+                    out.push((u128::from_be_bytes(buf), (start + p) as u32));
+                }
+                out
+            })
+            .collect();
+        let mut keys: Vec<(u128, u32)> = Vec::with_capacity(total_windows);
+        for v in per_unitig {
+            keys.extend_from_slice(&v);
+        }
+        keys.sort_unstable();
+        let counts = table.bulk_counts(&keys);
+        let debug = std::env::var_os("ANCHR_MULTIK_DEBUG").is_some();
+        for (i, (u, &is_branch)) in unitigs.iter().zip(branch.iter()).enumerate() {
+            let n = u.bases.len();
+            if n < probe_len {
+                out.push(u.clone());
+                out_branch.push(is_branch);
+                continue;
+            }
+            let span = &counts[offsets[i]..offsets[i + 1]];
+            let mut cut: Vec<usize> = Vec::new();
+            let mut ok = span[0] >= threshold;
+            let mut prev_cut = !ok;
+            if !ok {
+                cut.push(0);
+            }
+            for (p, &c) in span.iter().enumerate().skip(1) {
+                ok = c >= threshold;
+                if !ok && !prev_cut {
+                    cut.push(p);
+                }
+                prev_cut = !ok;
+            }
+            if debug && n > 50_000 && !cut.is_empty() {
+                eprintln!(
+                    "split_by_bridge cut len={n} cuts={} cut_pos={:?}",
+                    cut.len(),
+                    &cut[..cut.len().min(12)]
+                );
+            }
+            if debug && n > 90_000 && cut.is_empty() {
+                let zero = span.iter().filter(|&&c| c < threshold).count();
+                let first_zero = span
+                    .iter()
+                    .position(|&c| c < threshold)
+                    .unwrap_or(usize::MAX);
+                eprintln!(
+                    "split_by_bridge UNCUT len={n} probe={probe_len} zero_windows={zero} first_zero={first_zero}"
+                );
+            }
+            split_unitig(u, is_branch, &cut, k0, &mut out, &mut out_branch);
+        }
+        *unitigs = out;
+        *branch = out_branch;
+        *links = compute_links(unitigs, k0);
+        return;
+    }
     for (u, &is_branch) in unitigs.iter().zip(branch.iter()) {
         let n = u.bases.len();
         if n < probe_len {
@@ -245,34 +342,48 @@ pub(crate) fn split_by_bridge(
                 "split_by_bridge UNCUT len={n} probe={probe_len} zero_windows={zero} first_zero={first_zero}"
             );
         }
-        // Split at the cut positions.
-        let mut pieces: Vec<usize> = Vec::new();
-        let mut s = 0usize;
-        for &c in &cut {
-            if c <= s {
-                continue;
-            }
-            pieces.push(c - s);
-            s = c;
-        }
-        pieces.push(n - s);
-        let mut pos = 0usize;
-        for len in pieces {
-            if len < k0 {
-                // Too short to be a unitig (cannot host a (k0-1)-mer end):
-                // drop the fragment.
-                pos += len;
-                continue;
-            }
-            let mut nu = u.clone();
-            nu.bases = u.bases[pos..pos + len].to_vec();
-            nu.id = 0;
-            out.push(nu);
-            out_branch.push(is_branch);
-            pos += len;
-        }
+        split_unitig(u, is_branch, &cut, k0, &mut out, &mut out_branch);
     }
     *unitigs = out;
     *branch = out_branch;
     *links = compute_links(unitigs, k0);
+}
+
+/// Cuts `u` at the given window positions and pushes the fragments (or the
+/// whole unitig when no cut applies); fragments shorter than `k0` are
+/// dropped (they cannot host a (k0-1)-mer end).
+fn split_unitig(
+    u: &Unitig,
+    is_branch: bool,
+    cut: &[usize],
+    k0: usize,
+    out: &mut Vec<Unitig>,
+    out_branch: &mut Vec<bool>,
+) {
+    let n = u.bases.len();
+    let mut pieces: Vec<usize> = Vec::new();
+    let mut s = 0usize;
+    for &c in cut {
+        if c <= s {
+            continue;
+        }
+        pieces.push(c - s);
+        s = c;
+    }
+    pieces.push(n - s);
+    let mut pos = 0usize;
+    for len in pieces {
+        if len < k0 {
+            // Too short to be a unitig (cannot host a (k0-1)-mer end):
+            // drop the fragment.
+            pos += len;
+            continue;
+        }
+        let mut nu = u.clone();
+        nu.bases = u.bases[pos..pos + len].to_vec();
+        nu.id = 0;
+        out.push(nu);
+        out_branch.push(is_branch);
+        pos += len;
+    }
 }

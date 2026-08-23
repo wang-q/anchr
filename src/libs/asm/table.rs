@@ -472,6 +472,55 @@ impl RefineTable {
         counts
     }
 
+    /// [`Self::bulk_counts_u64`] for keys up to 16 packed bytes (k <= 64):
+    /// each key is a big-endian u128 with zero padding above its `kb`
+    /// bytes, so the u128 order equals the packed byte order. The
+    /// 60-mer probe scans (probe_half=30) use this; longer probes
+    /// (100-mer) fall back to per-window lookups.
+    pub(crate) fn bulk_counts(&self, keys: &[(u128, u32)]) -> Vec<u32> {
+        let kb = self.table.key_bytes();
+        debug_assert!(
+            (1..=16).contains(&kb),
+            "bulk_counts needs k <= 64, k={}",
+            self.table.k
+        );
+        let n_keys = self.table.counts.len();
+        let mut counts = vec![0u32; keys.len()];
+        let mut ei = 0usize;
+        let mut ki = 0usize;
+        let mut buf = [0u8; 16];
+        let key_of = |row: usize, buf: &mut [u8; 16]| -> u128 {
+            buf.fill(0);
+            buf[16 - kb..].copy_from_slice(&self.table.keys[row * kb..(row + 1) * kb]);
+            u128::from_be_bytes(*buf)
+        };
+        while ki < keys.len() {
+            let k = keys[ki].0;
+            while ei < n_keys {
+                let ek = key_of(ei, &mut buf);
+                if ek >= k {
+                    break;
+                }
+                ei += 1;
+            }
+            let cnt = if ei < n_keys {
+                let ek = key_of(ei, &mut buf);
+                if ek == k {
+                    self.table.counts[ei]
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
+            while ki < keys.len() && keys[ki].0 == k {
+                counts[keys[ki].1 as usize] = cnt;
+                ki += 1;
+            }
+        }
+        counts
+    }
+
     /// Row and count of an already-canonicalized k-mer (None when absent):
     /// skips the forward/rc canonicalization that `get_count` performs, for
     /// callers that maintain both strands in lockstep (the DFA

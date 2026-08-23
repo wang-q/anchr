@@ -50,13 +50,14 @@
 - multik `--parallel` 扩展性复测、`--min-count-extend` 调参
   （`asm-multik.md` §7）；
 - multik 性能：计数复用（supermer+radix 仍 ~36%，最大头）/
-  split_by_bridge/remove_unsupported 批量（60-mer 表 u128 归并；SumView
-  双表）+ **内存优化**（reads 缓冲/表生命周期，对照 Bifrost 的 RSS 差距）
+  internal_repeat_bridge_split 批量 + 批量排序 radix 化 + **内存优化**
+  （reads 缓冲/表生命周期，对照 Bifrost 的 RSS 差距）
   ——2026-08-23 已落地 dfa 双窗口
   canonical、link is_solid 短路、prog 度数重算、probe_stats 条件化、
-  median/分位 selection、**probe_stats 批量查询（MG1655 127→53 s，
-  2.4×；表 >2M keys 自适应）**（Lambda -11.4%，G37 CPU -9%，输出
-  字节级一致）；滚动窗口位置 hint（gallop）实测负优化已撤销（教训见
+  median/分位 selection、**probe_stats + split_by_bridge 批量查询
+  （MG1655 127→48 s，2.6×；表 >2M keys 自适应）**（Lambda -11.4%，
+  G37 CPU -9%，输出字节级一致）；滚动窗口位置 hint（gallop）实测
+  负优化已撤销、remove_unsupported 批量实测负优化已撤销（教训见
   `benchmarks/multik-complexity.md` 2026-08-23 节）；
 - multik 防 misassembly：bridge 探针长度/阈值调参、<500 bp 碎片输出策略
   （`asm-multik.md` §9）；

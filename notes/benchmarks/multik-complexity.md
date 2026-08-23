@@ -103,6 +103,20 @@ O(k) rc 重建 + to_bytes），占全流程 ~13.6% CPU**（8 个 pass0 累积）
    G37 ~1M keys 批量反而变慢，无阈值时 G37 CPU +10%）。
    **MG1655 单组 wall 127 s → 53 s**（locate 占比 23.7% → 3.4%），输出
    逐字节一致；G37 走逐窗路径不变（6.4 s）。
+7. **split_by_bridge 批量（60-mer probe 表，MG1655 53 s → 48 s）**：同一
+   模式延伸到 60-mer（probe_half=30）——窗口 canonical 60-mer 补 0 成
+   u128 排序，与表一次线性归并（`RefineTable::bulk_counts`，key_bytes
+   ≤ 16 即 k ≤ 64）；100-mer final probe（25 字节）与 G37 小表走逐窗
+   fallback。切分逻辑提取为 `split_unitig` 供两路径共用。输出逐字节
+   一致。
+
+**尝试后撤销：remove_unsupported 批量**：曾给 `remove_unsupported`
+（SumView 双表，k ≤ 64）同样加"提取+排序+bulk_solid"路径，MG1655 反而
+慢 ~3 s（48 → 50-53 s）。原因：它的逐窗 `is_solid` 已有 **reads 表短路**
+（大多数窗口一次查表即 true）且 chimeric unitig 有**提前 break**
+（missing 超限即停），批量要全量提取+排序且失去提前退出。教训：批量
+归并只对"每窗口都必须查到 count"的扫描（probe_stats 的 median/分位、
+split_by_bridge 的 cut 判定）划算；带短路/提前退出的逐窗查询不要批。
 
 **尝试后撤销：滚动窗口位置 hint（gallop）**：曾给 `get_count_canonical`
 加 "上一窗口 row + 指数搜索" 的变体（canonical k-mer 排序位置聚簇的
@@ -112,9 +126,9 @@ O(k) rc 重建 + to_bytes），占全流程 ~13.6% CPU**（8 个 pass0 累积）
 （`prefix_index` 桶内二分已是近最优；进一步需批量查询接口而非启发式 hint）。
 
 **当前热点（2026-08-23 批量后，MG1655 单组）**：批量排序 quicksort
-~9.9%、split_by_bridge ~9.6%（仍逐窗，60-mer 表未批量）、
-remove_unsupported ~9.3%、probe_stats 提取+分段统计 ~13%、radix_sort
-~11%（计数）、locate 仅 ~3.4%（批量查询已消化）。G37 全流程：
+~9.9%、remove_unsupported ~9.3%（SumView 双表未批量）、
+probe_stats 提取+分段统计 ~13%、radix_sort ~11%（计数）、locate 仅
+~3.4%（批量查询已消化）。G37 全流程：
 supermer 计数 ~19%
 （emit_span + build_impl）、radix_sort ~17%（含 unitig 表
 `build_direct_slices` 每轮重建）、`locate` ~13.5%、`probe_stats` ~7.2%
@@ -124,10 +138,9 @@ supermer 计数 ~19%
 1. **计数复用**仍是最大头（supermer + radix 共 ~36%）：reads 表按 k
    递增增量计数，或 unitig 表（`build_direct_slices`）在 unitigs 未变时
    复用——实现复杂、需保持字节级确定性；
-2. **split_by_bridge 批量**（MG1655 ~9.6%）：同一模式延伸到 60-mer
-   probe 表（key_bytes=15 → u128 补 0 后归并）；`remove_unsupported`
-   （~9.3%，SumView 双表）与 internal_repeat_bridge_split 同理可批；
-3. **批量排序 radix 化**（~9.9%）：`(u64, u32)` 的 quicksort 换
+2. **internal_repeat_bridge_split 批量**（查 repeat 表，与 probe_stats
+   同模式，可复用 bulk_counts_u64；MG1655 占比小，收益待测）；
+3. **批量排序 radix 化**（~9.9%）：`(u64/u128, u32)` 的 quicksort 换
    radix/LSD 排序（pgr 的字节 radix 可复用）。
 
 ## 2026-08-23 补充：benchmarks 文档对照的启发
