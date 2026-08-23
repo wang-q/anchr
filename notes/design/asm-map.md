@@ -189,7 +189,7 @@ release）基线：
 
 ## 7. minibwa 借鉴评估（2026-08-24）
 
-对照 [references/minibwa.md](references/minibwa.md)（lh3/minibwa 0.7-r424
+对照 [references/minibwa.md](../references/minibwa.md)（lh3/minibwa 0.7-r424
 源码分析）对本命令的评估。**核心判断：minibwa 是通用容错比对器
 （bwa-mem × minimap2），本命令是完美匹配专用命令（bbmap perfectmode 替代），
 语义不同，不整套照搬。**
