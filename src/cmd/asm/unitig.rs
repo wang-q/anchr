@@ -115,7 +115,7 @@ Examples:
             Arg::new("supermer")
                 .long("supermer")
                 .action(ArgAction::SetTrue)
-                .help("Use FastK-style super-mer two-stage counting (default for FASTA; kept for compatibility)"),
+                .help("Use FastK-style super-mer two-stage counting (default for FASTA/FASTQ; kept for compatibility)"),
         )
         .arg(
             Arg::new("no_supermer")

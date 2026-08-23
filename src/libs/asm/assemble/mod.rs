@@ -10,9 +10,7 @@ mod unitig;
 pub(crate) use super::is_junction;
 pub use contig::assemble;
 pub use unitig::{assemble_unitigs, assemble_unitigs_buf};
-pub(crate) use unitig::{
-    assemble_unitigs_core, assemble_unitigs_from_table, compute_links, Link, Unitig,
-};
+pub(crate) use unitig::{assemble_unitigs_from_table, compute_links, Link, Unitig};
 
 use crate::libs::asm::table::canonicalize_quality;
 use anyhow::Result;

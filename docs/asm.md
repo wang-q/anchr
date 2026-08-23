@@ -135,9 +135,10 @@ anchr asm unitig [OPTIONS] <infiles>...
 *   `--supermer`: Experimental: FastK-style super-mer two-stage counting
     (pgr `kmer::supermer`, adaptive minimizer `min(12, max(5, ceil(k/4)),
     k-1)`).
-    **Default for FASTA input** (no quality scores → equivalent to direct
-    counting); FASTQ automatically falls back to the direct quality-gated
-    counter. `--no-supermer` forces the direct streamed counter.
+    **Default for FASTA and FASTQ input**: pgr's counter carries the same
+    `min_prob` sliding-window quality gate as the direct path, so FASTQ
+    counts identically without a fallback. `--no-supermer` forces the
+    direct streamed counter.
 *   `--supermer-m <int>`: Minimizer length for `--supermer` (experimental
     sweep; m=8 is best on G37 k=31, m=12 on k=99).
 *   `--list-files`: Treat `<infiles>` as list files, one sequence file path

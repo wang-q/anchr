@@ -115,7 +115,7 @@ pub fn assemble_multik(infiles: &[String], opts: &MultikOptions) -> Result<Vec<M
     }
     // Single-master-skeleton iteration: `ks[0]` builds the graph and every
     // later k validates it.
-    let mut chains = assemble_one(infiles, &reads, ks[0], &ks[1..], opts)?;
+    let mut chains = assemble_one(&reads, ks[0], &ks[1..], opts)?;
     chains.sort_by_key(|u| std::cmp::Reverse(u.bases.len()));
     Ok(chains)
 }

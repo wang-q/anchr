@@ -8,7 +8,6 @@ use crate::libs::asm::dfa::VertexStates;
 use crate::libs::asm::refine::number_to_base;
 use crate::libs::asm::table::{base_code, Kmer, KmerFnvHasher, RefineTable};
 use anyhow::Result;
-use pgr::libs::fmt::seq::{SeqReader, SeqRecord};
 use pgr::libs::kmer::key;
 use pgr::libs::nt::rev_comp;
 use std::collections::{HashMap, HashSet};
@@ -142,26 +141,11 @@ pub(crate) fn assemble_unitigs_core(
         "min-count-seed must be at least 1, got {} (0 treats every k-mer as solid and erases error filtering)",
         opts.min_count_seed
     );
-    // `--supermer` is the default for FASTA input (no quality scores, so
-    // counting without quality gating is equivalent); FASTQ falls back to
-    // the direct path to keep `min_prob` semantics.
-    let fasta_input = if opts.use_supermer {
-        let mut reader = SeqReader::new(&infiles[0])?;
-        let mut rec = SeqRecord::new();
-        if reader.read_record(&mut rec)? {
-            rec.quality_scores().is_empty()
-        } else {
-            true
-        }
-    } else {
-        false
-    };
-    if opts.use_supermer && !fasta_input {
-        eprintln!(
-            "note: --supermer requires FASTA input (no quality scores); falling back to direct counting"
-        );
-    }
-    let use_supermer = opts.use_supermer && fasta_input;
+    // `--supermer` is the default for FASTA and FASTQ alike: pgr's super-mer
+    // counter carries the same `min_prob` sliding-window quality gate as the
+    // direct path (pgr `build_table_slices_qual*`), so FASTQ no longer needs
+    // the direct fallback.
+    let use_supermer = opts.use_supermer;
     let (table, reads_in) = if use_supermer {
         let t0 = std::time::Instant::now();
         let reads = read_records(infiles)?;
@@ -174,7 +158,7 @@ pub(crate) fn assemble_unitigs_core(
         }
         let n = reads.len() as u64;
         (
-            RefineTable::build_supermer(reads, opts.k, opts.supermer_m)?,
+            RefineTable::build_supermer_reads(reads, opts.k, opts.supermer_m, opts.min_prob)?,
             n,
         )
     } else if opts.parallel > 0 {

@@ -170,6 +170,47 @@ impl RefineTable {
         })
     }
 
+    /// Super-mer counting with the direct path's sliding-window quality gate
+    /// (`min_prob`, pgr `build_table_slices_qual*`): FASTQ inputs count
+    /// byte-identically to the direct counters, so no fallback is needed.
+    /// Empty qualities disable the gate (equivalent to
+    /// [`RefineTable::build_supermer_slices`]).
+    pub(crate) fn build_supermer_qual_slices(
+        seqs: &[&[u8]],
+        quals: &[&[u8]],
+        k: usize,
+        m: Option<usize>,
+        min_prob: f32,
+    ) -> anyhow::Result<Self> {
+        let table = match m {
+            Some(m) => pgr::libs::kmer::supermer::build_table_slices_qual_with_m(
+                seqs, quals, k, m, min_prob,
+            )?,
+            None => pgr::libs::kmer::supermer::build_table_slices_qual(seqs, quals, k, min_prob)?,
+        };
+        Ok(Self {
+            table,
+            prefix_index: OnceLock::new(),
+            sorted: OnceLock::new(),
+        })
+    }
+
+    /// Owned-reads variant of the quality-gated super-mer counter; FASTA
+    /// (empty qualities) takes the plain path unchanged.
+    pub(crate) fn build_supermer_reads(
+        reads: Vec<(Vec<u8>, Vec<u8>)>,
+        k: usize,
+        m: Option<usize>,
+        min_prob: f32,
+    ) -> anyhow::Result<Self> {
+        if reads.iter().all(|(_, q)| q.is_empty()) {
+            return Self::build_supermer(reads, k, m);
+        }
+        let seqs: Vec<&[u8]> = reads.iter().map(|(s, _)| s.as_slice()).collect();
+        let quals: Vec<&[u8]> = reads.iter().map(|(_, q)| q.as_slice()).collect();
+        Self::build_supermer_qual_slices(&seqs, &quals, k, m, min_prob)
+    }
+
     /// Direct canonical counting over borrowed slices: byte-identical to
     /// [`RefineTable::build_supermer_slices`] but skips the super-mer
     /// stage. On unique sequence (unitigs, coverage ~1) super-mers never
@@ -964,6 +1005,70 @@ mod tests {
         assert!(table.solid_row_ranks(1).is_empty());
         assert!(table.fill_left_counts(&probe).iter().all(|&c| c == 0));
         assert!(table.fill_right_counts(&probe).iter().all(|&c| c == 0));
+    }
+
+    #[test]
+    fn supermer_qual_matches_direct_counting() {
+        // Quality-gated super-mer counting (pgr task 1.2) must produce the
+        // same keys+counts as the direct path on the same (seq, phred)
+        // input; empty qualities must equal the plain super-mer path.
+        let mut state = 0x9e37_79b9u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut reads: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+        for _ in 0..60 {
+            let len = 40 + (next() % 200) as usize;
+            let mut seq = Vec::with_capacity(len);
+            let mut qual = Vec::with_capacity(len);
+            for _ in 0..len {
+                seq.push(if next() % 40 == 0 {
+                    b'N' // N resets the window
+                } else {
+                    b"ACGT"[((next() >> 8) % 4) as usize]
+                });
+                // phred 0..127, incl. values that exercise the q clamp.
+                qual.push(((next() >> 16) % 128) as u8);
+            }
+            reads.push((seq, qual));
+        }
+        for k in [13usize, 31] {
+            for min_prob in [0.5f32, 0.9] {
+                let direct = RefineTable::build_threaded(&reads, k, min_prob, 0);
+                let sm =
+                    RefineTable::build_supermer_reads(reads.clone(), k, None, min_prob).unwrap();
+                assert_eq!(
+                    direct.table.keys, sm.table.keys,
+                    "keys differ k={k} min_prob={min_prob}"
+                );
+                assert_eq!(
+                    direct.table.counts, sm.table.counts,
+                    "counts differ k={k} min_prob={min_prob}"
+                );
+                let m = pgr::libs::kmer::supermer::minimizer_len(k);
+                let sm_m =
+                    RefineTable::build_supermer_reads(reads.clone(), k, Some(m), min_prob).unwrap();
+                assert_eq!(
+                    direct.table.keys, sm_m.table.keys,
+                    "keys differ k={k} m={m} min_prob={min_prob}"
+                );
+                assert_eq!(
+                    direct.table.counts, sm_m.table.counts,
+                    "counts differ k={k} m={m} min_prob={min_prob}"
+                );
+            }
+        }
+        // FASTA (empty qualities) must equal the plain super-mer path.
+        let fasta: Vec<(Vec<u8>, Vec<u8>)> =
+            reads.iter().map(|(s, _)| (s.clone(), Vec::new())).collect();
+        let seqs: Vec<&[u8]> = fasta.iter().map(|(s, _)| s.as_slice()).collect();
+        let plain = RefineTable::build_supermer_slices(&seqs, 31).unwrap();
+        let via_reads = RefineTable::build_supermer_reads(fasta, 31, None, 0.5).unwrap();
+        assert_eq!(plain.table.keys, via_reads.table.keys);
+        assert_eq!(plain.table.counts, via_reads.table.counts);
     }
 
     #[test]

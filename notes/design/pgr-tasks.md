@@ -4,8 +4,8 @@
 > 已完成（供追溯）、明确不做（避免重提）。事实来源为本仓库 notes
 > （`asm-unitig.md` §12、`asm-multik.md`、`benchmarks/multik-complexity.md`、
 > `todo.md`、`project-understanding.md` §8、`references/pgr.md`）与 pgr 仓库
-> （`~/Scripts/pgr`，HEAD = `aa63388` = Cargo.toml 锁定 rev）。状态核对：
-> 2026-08-23（晚：`.gzi` 自动生成已落地）。
+> （`~/Scripts/pgr`，HEAD = `d408920` = Cargo.toml 锁定 rev）。状态核对：
+> 2026-08-23（晚 3：质量门控修复并接入）。
 
 ## 0. 依赖与状态基线
 
@@ -23,7 +23,7 @@
 | # | 事项 | 类别 | 优先级 | 状态 | 引用 |
 | --- | --- | --- | --- | --- | --- |
 | 1.1 | 计数复用 / 按 k 增量计数 | 性能（multik 最大头） | P1 | 待办 | multik-complexity.md；asm-multik.md §性能 |
-| 1.2 | supermer 质量门控 | 语义/性能 | P1 | 待办（触发条件已列） | asm-unitig.md §12.1；todo.md |
+| ~~1.2~~ | ~~supermer 质量门控~~ | 语义/性能 | — | ✅ 已完成（pgr `359629f`+`d408920`；anchr 已接入） | 见 §2 |
 | 1.3 | 通用 `(key, u32)` 批量排序 API | 性能 | P2 | 待办/可选 | multik-complexity.md 剩余优化 3 |
 | 1.4 | 分块/迭代器式 count API（压缩建表瞬时） | 内存 | P2 | 待办 | multik-complexity.md 2026-08-23 晚节 |
 | ~~1.5~~ | ~~`.gzi` 索引生成封装~~ | I/O | — | ✅ 已完成（pgr `aa63388`） | 见 §2 |
@@ -43,16 +43,27 @@
 - **引用**：`notes/benchmarks/multik-complexity.md` 2026-08-23 节（剩余优化
   方向 1）与 `notes/todo.md` §待验证。
 
-### 1.2 supermer 质量门控（P1）
+### 1.2 supermer 质量门控（✅ 已完成）
 
-- **现状**：pgr `kmer::supermer` 路径无质量过滤，与 direct 路径的 FASTQ
-  语义不一致 → anchr 只对 FASTA 默认用 supermer，FASTQ 自动回退 direct
-  （`--no-supermer` 强制 direct）。
-- **落地后**：FASTQ 可去掉 direct 回退，统一走 supermer。
-- **触发条件**：pgr 在 supermer 路径支持质量门控后，重跑 `asm-unitig.md`
-  §12 基准表再决定 `--supermer` 转正。
-- **引用**：`notes/todo.md`（挂账）；`notes/design/asm-unitig.md` §12.1
-  （暂缓触发条件 1）。
+**实现与修复**（pgr）：`359629f` 新增 `build_table_slices_qual*`（anchr
+`min_prob` 滑窗语义：BBTools prob_error 表、f32 运算顺序、q 截断 127、N
+处理均与 direct 路径一致）；`d408920` 修复接入测试发现的 qual 分段 bug
+（段尾 `pack_run(seg_start, win_start + k - 1)`，并补交替有效/无效窗口
+回归测试）。
+
+**anchr 接入**（2026-08-23）：`RefineTable::build_supermer_qual_slices`/
+`build_supermer_reads`；`asm unitig/contig` 与 multik FASTQ 改走质量门控
+supermer（去 direct 回退）；Cargo.toml rev 升至 `d408920`。
+
+**验证**：随机 (seq, phred) 对照 direct 逐字节一致（`table.rs`
+`supermer_qual_matches_direct_counting`）；Lambda 20k FASTQ `asm unitig`
+supermer vs `--no-supermer` 输出逐字节一致（`8461c998…`）；L1 smoke 字节
+一致（FASTA 路径不受影响）。触发条件已消除：pgr 修复 + 低质量交替窗口
+测试；后续按 `asm-unitig.md` §12.1 重跑 §12 基准表决定 `--supermer` 转正
+与否。
+
+- **引用**：`notes/design/asm-unitig.md` §12.1（暂缓触发条件 1 已满足）；
+  `notes/todo.md`。
 
 ### 1.3 通用 `(key, u32)` 批量排序 API（P2）
 
@@ -112,6 +123,12 @@
   `.loc` 同规则），封掉基础层缺口；anchr `fq range` 移除手动
   `build_gzi_index` workaround（原为 2026-08-15 anchr 侧绕行），Cargo.toml
   rev 升至 `aa63388`。引用：`project-understanding.md` §8 风险 4。
+- **supermer 质量门控**（pgr `359629f` + `d408920`，2026-08-23）：详见
+  §1.2——FASTQ 现统一走质量门控 supermer，anchr 去掉 direct 回退。
+- **`count_keys_slices`**（pgr `8071a46`，2026-08-23）：分块计数 API 已提供，
+  anchr 暂不采用——其内部仍先合并全量 keys（`Vec::extend`），与
+  `build_direct_slices` 现状内存相同、无收益；待 §1.4 真正免合并的迭代器式
+  计数落地再评估。
 - **fq/asm 迁移**（阶段 1-4，2026-08-15 销账）：pgr 移除 fq/asm/sam 命令，
   anchr 承接业务层；`sam to-rg`/`ihist` 已在 anchr（`src/cmd/sam/`、
   `libs/fmt/sam.rs`），模板 `2_insert_size` 已改用 `anchr asm` 链。

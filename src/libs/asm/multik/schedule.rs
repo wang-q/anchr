@@ -5,7 +5,7 @@
 
 use super::master::Master;
 use super::{MultikOptions, MultikUnitig};
-use crate::libs::asm::assemble::{assemble_unitigs_core, AssembleOptions};
+use crate::libs::asm::assemble::AssembleOptions;
 use crate::libs::asm::table::RefineTable;
 use anyhow::Result;
 use rayon::prelude::*;
@@ -49,7 +49,6 @@ pub(crate) fn pass0_opts(k0: usize, opts: &MultikOptions) -> AssembleOptions {
 /// solidity, reads bridges), and validated chains are compacted into long
 /// unitigs.
 pub(crate) fn assemble_one(
-    infiles: &[String],
     reads: &[(Vec<u8>, Vec<u8>)],
     k0: usize,
     later_ks: &[usize],
@@ -57,11 +56,12 @@ pub(crate) fn assemble_one(
 ) -> Result<Vec<MultikUnitig>> {
     let read_seqs: Vec<&[u8]> = reads.iter().map(|(s, _)| s.as_slice()).collect();
     let timing = std::env::var_os("ANCHR_MULTIK_TIMING").is_some();
-    // FASTA input: count straight from the cached reads buffer (FastK-style
-    // super-mer counting, no quality gating — byte-identical to the direct
-    // path); FASTQ falls back to `assemble_unitigs_core`'s quality-gated
-    // counting, which re-reads the infiles.
+    // Count straight from the cached reads buffer: FASTA uses the plain
+    // super-mer counter, FASTQ the quality-gated variant (pgr `min_prob`
+    // semantics, byte-identical to the old direct fallback — which also
+    // re-read the infiles here).
     let fasta_input = reads.iter().all(|(_, q)| q.is_empty());
+    let p0 = pass0_opts(k0, opts);
     // The pass-0 table is kept when no rounds follow: `cut` validates
     // against the same k0 table, so the single-k path counts once instead
     // of twice.
@@ -85,8 +85,30 @@ pub(crate) fn assemble_one(
         }
         m
     } else {
-        let (unitigs, _) = assemble_unitigs_core(infiles, &pass0_opts(k0, opts))?;
-        Master::from_unitigs(unitigs, k0)
+        let quals: Vec<&[u8]> = reads.iter().map(|(_, q)| q.as_slice()).collect();
+        let t = std::time::Instant::now();
+        let table = RefineTable::build_supermer_qual_slices(
+            &read_seqs,
+            &quals,
+            k0,
+            p0.supermer_m,
+            p0.min_prob,
+        )?;
+        if timing {
+            eprintln!(
+                "reads table k={k0} build (qual): {:.3}s",
+                t.elapsed().as_secs_f64()
+            );
+        }
+        let t = std::time::Instant::now();
+        let m = Master::pass0(&table, k0, opts);
+        if timing {
+            eprintln!("master k0={k0} pass0: {:.3}s", t.elapsed().as_secs_f64());
+        }
+        if later_ks.is_empty() {
+            k0_table = Some(table);
+        }
+        m
     };
 
     // Longer reads-only table for the final link re-verification only (see

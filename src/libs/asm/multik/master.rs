@@ -157,8 +157,8 @@ impl Master {
         Self::from_unitigs(unitigs, k0)
     }
 
-    /// Pass 0 from already-built unitigs (the FASTQ fallback path counts
-    /// inside `assemble_unitigs_core` with quality gating).
+    /// Pass 0 from already-built unitigs (the quality-gated FASTQ path now
+    /// counts via `build_supermer_qual_slices` and still lands here).
     pub(crate) fn from_unitigs(unitigs: Vec<Unitig>, k0: usize) -> Self {
         let links = compute_links(&unitigs, k0);
         trace_graph(&format!("pass0_k{k0}"), &unitigs, &links);
