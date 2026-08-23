@@ -698,3 +698,76 @@ reads（每覆盖度子集）
 成立）；真实宏基因组的碎片化覆盖、长重复边界真连接、3 组 2:1 弱票
 三个场景有误删风险且未实测——上真实数据前须 cv 开/关 A/B（N50
 显著下降即误删信号），详见 `results/model_org.md` 验证边界小节。
+
+## 16. string graph 评估与剪 tip 方案（2026-08-24）
+
+背景（用户设想）：reads 分多份分开组装 → `asm olc --unitigs` 跨组合并 →
+anchor 覆盖度筛选 → 仍可能有错误残留（如 merged reads 里的嵌合），想用
+string graph / 剪 tip 把错误 unitigs "投票投出去"。对照 miniasm
+（`references/miniasm.md`，Myers 2005 实证）与自家先例 App-Dazz
+（`references/anchr-legacy-pipeline.md` §2.7：anchor 图 + 传递归约 +
+拓扑线性化）评估后结论如下。
+
+### 16.1 结论：不引入 string graph 作为 OLC 核心框架
+
+现状 `libs/olc/` 已具备 string graph 的主要语义：无多边
+（`dedup_and_sort` 每对端点只留最长）、双向对称（每条 dovetail 双向建边）、
+contain 不参与延伸（containment-free 的延伸语义，`contain_overlaps_do_not_chain`
+测试）。缺的三个清理操作都是为**噪声 reads 级图**设计的：
+
+| string graph 操作 | unitig 层是否需要 | 说明 |
+| :--- | :--- | :--- |
+| 传递归约（Myers） | 视图规模而定 | greedy best-edge layout 不依赖它（`placed` 检查已避免绕行）；仅在 unitig 间重叠边爆炸时有意义（2026-08-24 原型实测见 §16.3） |
+| tip 剪 | 值得做，但判据要换 | 见 §16.2 |
+| 气泡压缩 | 不做 | unitig 无错误气泡（solid 过滤）；剩余"气泡"= 真实变异/重复/菌株差异，压掉 = 塌缩错装，与 mis=0 硬红线冲突（既有裁定 §10） |
+
+### 16.2 剪 tip：判据用"死端 + 跨组无支持"，不是 miniasm 式长度
+
+* **目标面**：错误 unitigs 的死端（单端悬空的错误延伸/嵌合尾巴）——剪掉
+  正是"投票投出去"的一种形式；
+* **误伤面**：正确但低覆盖的真实片段死端——纯"短 + 死端"判据（miniasm
+  `max_ext=4`）分不开两者；unitig 已是固实 k-mer 路径，短 ≠ 错误；
+* **先例**：multik 渐进丰度过滤删低丰度分支有 GF 代价（v6 回灌，GF
+  95.99→95.33）；v7 把 tip_remover/weak_link_remover 移到最终阶段（每轮做
+  会拆主路径）——"剪"类操作的时机与判据都要谨慎；
+* **方案**：判据 = 死端 + 其他组无对应支持 → 剪；即把
+  `drop_cross_chimeras`（§15.5）的互证逻辑从 junction 延伸到 tip。单组私有
+  的错误死端被剪，正确的低覆盖片段在其他组有对应就保留。不引入 string
+  graph，改动小；
+* **关键事实**：MR 嵌合 unitig 是**内部嵌合**（侧翼+IS 折返链，两端都有
+  正常 overlap），不是死端——剪 tip 碰不到它；该类错误靠 multik 分支检测 +
+  `--cross-validate`（已实现，§15.5 与 `fq-merge-replace.md` §9）。
+
+### 16.3 string graph（传递归约）速度原型实测（2026-08-24）
+
+数据：MG1655 全 13 组 multik unitigs（3,534 条），`anchr asm ovlp`
+（seed 17 / min-overlap 34）产出 301,795 条 PAF。Python 原型
+（`/tmp/sg-exp/sg_reduce.py`）按 `layout.rs` 边语义建双向图（去重后
+130,316 条有向弧），实现 miniasm `asg_arc_del_trans`（Myers 2005，预算 =
+最大剩余长度 + fuzz），回写 reduced PAF 后重跑 layout / cns：
+
+| 项 | fuzz=0 | fuzz=1000 |
+| :--- | :--- | :--- |
+| 归约删弧 | 1,695 / 130,316（1.3%） | 7,129（5.5%） |
+| 归约耗时（Python） | 0.09s（+解析建图 1.1s） | 0.16s |
+| reduced PAF | 298,855 行（-2,940） | 288,669 行（-13,126） |
+| layout 耗时 | 0.20s（基线 0.27s） | 0.20s |
+| cns 耗时 | 43.1s（基线 43.0s） | — |
+
+全流程（ovlp 5.6s + layout 0.27s + cns ≈43s，合计 ≈49s）提速 ≈0.07s
+（0.14%）——layout 只占全流程 ~0.5%，cns 才是瓶颈；归约用 Rust 实现会更快
+但收益同样可忽略。
+
+**正确性代价（决定性）**：归约删掉的是重复 junction 处的 top1/top2 边。
+实测一例：`unitigs.2:contig_7.B` 的 top2 边（ovlp 111,270 → unitig 467、
+111,230 → unitig 917，ratio 0.9996 ≥ 0.9）中 **top1 被归约删除**，
+`is_repeat` 不再触发，greedy 把 contig_7 与 contig_4 直接接成 157,852 bp
+的链。两个 unitig 分别贴回 MG1655 参考同一段（3,254,416–3,365,619 与
+3,239,534–3,365,619，minimap2 asm5）——是同一重复区的两个近等拷贝被
+**串联**，参考中不存在该连接，正是现状 layout 保守断开要防的错装形态。
+归约预算 `L = 最大剩余长度 + fuzz` 被一条 847 bp 弱重叠弧（剩余 110,462）
+撑大，使近等重复边的路径判据几乎总能满足。
+
+结论：unitig 层 OLC 采用 miniasm 式传递归约**无速度收益（<1%）且破坏
+repeat-stop 保守性（制造错装风险）**，维持 §16.1"不引入"结论；剪 tip +
+跨组互证判据（§16.2）保留为真实数据后的待验证项。

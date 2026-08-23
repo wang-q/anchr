@@ -227,6 +227,13 @@ bash 0_script/7_fill_anchors.sh 7_glue_anchors/contig.fasta \
    汇总 `non_grouped.fasta + *.contig.fasta` → `contig.fasta`
    （`faops filter -a 1000`）。
 
+> `dazz layout` 内部即 string graph（`~/Scripts/App-Dazz` 的
+> `Command/layout.pm` + `Common.pm::transitive_reduction`）：以 anchor 为
+> 顶点、long read overlap 为边建 anchor 图 → Myers 式传递归约（出度 ≥2 的
+> 顶点若 s[i] 可达 s[j] 则删 v→s[j]，迭代至不动点）→ 拓扑排序线性化
+> （DAG 两外点直连 / 分支点切分 / 环删除为独立片段）。与 miniasm 的
+> 长度预算式归约同源，见 `references/miniasm.md` §5.1。
+
 **fill vs glue 的差异**：glue 用 anchor 内部 overlap 辅助分组（`--oa`）、
 `--max -30`（允许每个 anchor 进多个组）；fill 用 `--keep --max 100`、
 `-c 2`（bsub 版统一传 3）。fill 的输入 anchor = glue 的 contig——即

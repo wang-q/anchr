@@ -34,6 +34,9 @@
   覆盖证据）。
 - `asm olc` 参数验证：overlap 少量错配、不同 k unitig 冗余去重、repeat
   breaking 覆盖度阈值（`references/canu.md` §8）。
+- unitig 层剪 tip：判据 = 死端 + 跨组无支持（非 miniasm 式长度判据），
+  真实宏基因组数据到位后 A/B；string graph 传递归约速度影响原型实测见
+  `design/asm-olc.md` §16.3。
 - 560 bp 碎片 mis 覆盖度门槛（`asm-olc.md` §14.3，`--min-contig-len 1000`
   可滤，可选）。
 

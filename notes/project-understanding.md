@@ -230,8 +230,9 @@ dazzler 流水线（overlap/orient/merge 及外部 LAshow/daligner）也已废�
 - **pgr**：基础库提供者（git rev 锁定 + 本地 patch 双轨）；
 - **BBTools 39.38/40.01**：fq/asm 语义与 golden 的主参考（源码在
   `BBTools-40.01/`，仅作参考，被 gitignore）；
-- **bcalm/canu/celera/metaMDBG/megahit/skesa/quorum**：asm 与纠错的源码参考
-  （笔记见 `notes/references/`）。
+- **bcalm/canu/celera/miniasm/metaMDBG/megahit/skesa/quorum**：asm 与纠错的
+  源码参考（笔记见 `notes/references/`；miniasm 为 string graph/OLC 图清洗
+  参考，见 `references/miniasm.md`）。
 
 ### 7.1 外部依赖清单（2026-08-15 版本核对，现代流程）
 
@@ -307,6 +308,7 @@ dazzler 流水线（overlap/orient/merge 及外部 LAshow/daligner）也已废�
 | `bbtools.md` | fq/asm 主参考（tadpole/bbduk/bbmap/clumpify 等） |
 | `bcalm.md` | `asm unitig` 移植来源 |
 | `canu.md` / `celera.md` | `asm olc` 参考 |
+| `miniasm.md` | string graph / OLC 图清洗参考（Myers 传递归约、tip/bubble、unitig 双向延伸，2026-08-24 新增） |
 | `metaMDBG.md` / `skesa.md` / `megahit.md` | multi-k 迭代（metaMDBG 首要借鉴，见 `asm-multik.md`）/ 保守扩展 + 多 k 迭代本体与 Rust 移植（含与 multik 的对比，见 skesa.md §7.2）/ 图清洗参考 |
 | `cutadapt.md` / `sickle.md` | `fq trim-qual` 算法来源 |
 | `fairy.md` | `fq norm` 大数据方案调研 |
