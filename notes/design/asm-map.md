@@ -213,19 +213,13 @@ M（reads）时归并扫描的 O(N+M) 优势被排序开销吞掉。单测显示
 （相同 key 分组、边界处理）正确，但性能不达标——按基准纪律回退到逐 read
 二分，仅保留 MAPQ 细化。
 
-### 7.2 将来容错比对器的路线图（暂不做，独立项）
+### 7.2 容错 reads 映射：明确不做（2026-08-24 用户决策）
 
-若启动"通用容错比对器"，minibwa 是现成范本，但**不需要 FM-index/SMEM/BWT**
-（那是为变长 seed 灵敏度，工程量高一个量级；组装场景低错误率 reads 用定长
-k-mer + 现有 MapIndex 即可）：
-
-- 线性 chaining（`mb_lchain_dp`）：f/p/v DP + max_iter/max_skip + 回溯，
-  变长 seed 计分 `min(len, span) - gap_pen`，比 bwa 树状简单；
-- 分区 DP（`mb_align1`）：锚点间局部 DP（左/右延伸 + gap 填充 + Z-drop
-  截断），非全长 SW；
-- `mb_ungap`：7-mer + Hough 式对角线投票，候选多时廉价预筛；
-- PE rescue（`mb_matesw`）：一端失败时到伙伴 ±insert 区间重找（insert
-  分布已由 `sam ihist` 支持）。
+~~将来容错比对器的路线图~~——**不做**。本命令保持完美匹配语义
+（bbmap perfectmode 替代），anchors 流程与 insert 估计均无容错映射需求；
+minimap2/minibwa 的线性 chaining、分区 DP、`mb_ungap`、PE rescue 等技术
+不再纳入规划。minimap2 笔记仅作理解 QUAST 内部对齐器与 minibwa 同源
+关系之用（见 [references/minimap2.md](../references/minimap2.md)）。
 
 ### 7.3 明确不照搬
 

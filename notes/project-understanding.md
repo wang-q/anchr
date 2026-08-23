@@ -314,7 +314,7 @@ dazzler 流水线（overlap/orient/merge 及外部 LAshow/daligner）也已废�
 | `fairy.md` | `fq norm` 大数据方案调研 |
 | `quorum.md` | read 纠错参考（`fq ec-kmer`） |
 | `khmer.md` | `fq norm` 对照（多表 Count-Min Sketch + 在线 diginorm，`fq-trim-replace.md` 承诺，2026-08-24 补齐） |
-| `minimap2.md` | 容错映射参考（minimizer 索引 + 线性 chaining + ksw2；minibwa 同源、QUAST 内部对齐器，2026-08-24 新增） |
+| `minimap2.md` | 比对器算法参考（minimizer 索引 + 线性 chaining + ksw2；minibwa 同源、QUAST 内部对齐器；**容错 reads 映射明确不做**，见 asm-map.md §7.2，2026-08-24 新增） |
 | `quast.md` | 组装质量评估与错装判定权威（5.2.0 源码 + G37 门禁产物，2026-08-24 新增） |
 | `fastqc.md` | reads 质控参考（`2_fastqc.tera.sh`，迁移候选） |
 | `falco.md` | FastQC 的 C++ 仿制实现（QC 方案第二参考，输出兼容） |

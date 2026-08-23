@@ -76,5 +76,9 @@ harness = false
 name = "fq_norm_benchmark"
 harness = false
 
+[[bench]]
+name = "fq_merge_trim_benchmark"
+harness = false
+
 [profile.release]
 lto = true

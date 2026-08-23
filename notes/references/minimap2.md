@@ -124,13 +124,11 @@ minibwa 的 lr 公式即此式；minibwa 另加 sr 公式与长度插值（见
 
 ## 8. 对 anchr 的启示
 
-- **minimizer 索引是"定长 k-mer 容错映射"的轻量选择**：不需要 FM-index，
-  索引即"哈希桶 + 排序位置"，Rust 移植成本远低于 BWT；与 `asm-map.md` §7.2
-  的容错路线图一致（现有 `MapIndex` 排序索引已近似，补 chaining 即可）。
-- **线性 chaining + 分区 DP 是"reads→参考/unitig"的标准容错管线**：asm-multik
-  的"完美探针 vs minimap2 容错映射"对比中，multik 走完美匹配；若未来要
-  容错 reads 回贴（纠错、评估），chaining/ksw2 是现成范本。
+- **容错 reads 映射明确不做**（2026-08-24 用户决策，见
+  [asm-map.md](../design/asm-map.md) §7.2）：本命令保持完美匹配语义，
+  minimizer 索引 / 线性 chaining / 分区 DP 不再纳入 anchr 规划；本笔记的
+  价值在理解 QUAST 内部对齐器与 minibwa 同源关系。
 - **QUAST 内部用 minimap2 做 contig→参考对齐**（`quast_libs/ca_utils`），
   理解其参数（`asm5` 类默认、IDY/长度过滤）对解读错装报告有帮助。
 - **minimizer 的 identical 全写、HPC、sdust 掩蔽**是种子质量控制的三个实用
-  细节，值得在容错版种子设计时对照。
+  细节，留作参考（若将来 QUAST 对比需调参时理解其行为）。
