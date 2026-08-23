@@ -58,8 +58,9 @@
   pgr `82d6bf6` 阶段 0 数据关闭：pack 仅 6–10%、stage-2 radix 无低成本
   路径，1.1 挂起，见 `pgr-tasks.md` §1.1）/
   internal_repeat_bridge_split 批量 + 批量排序 radix 化 + **内存优化**
-  （reads 缓冲/表生命周期，对照 Bifrost 的 RSS 差距；pgr 侧优先项 =
-  supermer 建表瞬时压缩，见 `pgr-tasks.md` §1.7）
+  （reads 缓冲/表生命周期，对照 Bifrost 的 RSS 差距）——✅ pgr `cbcd691`
+  supermer 建表瞬时压缩已落地：MG1655 all-masters 峰值 13.1→10.1 GB、
+  wall 持平、输出字节一致（见 `pgr-tasks.md` §1.7）；
   ——2026-08-23 已落地 dfa 双窗口
   canonical、link is_solid 短路、prog 度数重算、probe_stats 条件化、
   median/分位 selection、**probe_stats + split_by_bridge 批量查询

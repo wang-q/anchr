@@ -27,7 +27,7 @@ flate2 = "1.1.8"
 # deliberate post-migration bumps).
 # Local development overrides this via .cargo/config.toml -> ../pgr.
 # Bump deliberately after pgr API changes that anchr needs.
-pgr = { git = "https://github.com/wang-q/pgr", rev = "82d6bf6644a25ca44e23ccff1c968152b55cdf37" }
+pgr = { git = "https://github.com/wang-q/pgr", rev = "cbcd691b4933ddf8ffdca132f4906a342eb40ac2" }
 
 tera = "1.20.0"
 # data structure

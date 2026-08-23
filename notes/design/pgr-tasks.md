@@ -5,8 +5,8 @@
 > （`asm-unitig.md` §12、`asm-multik.md`、`benchmarks/multik-complexity.md`、
 > `todo.md`、`project-understanding.md` §8、`references/pgr.md`）与 pgr 仓库
 > （`~/Scripts/pgr`，HEAD = `82d6bf6` = Cargo.toml 锁定 rev）。状态核对：
-> 2026-08-24（晚：1.1 按 pgr 阶段 0 数据关闭/挂起；1.4/1.6 挂起；可选
-> 下一步 = 1.7 reads 表建表内存）。
+> 2026-08-24（晚 2：1.7 已落地，anchr A/B 通过——MG1655 峰值
+> 13.1→10.1 GB；pgr 侧任务全部收敛）。
 
 ## 0. 依赖与状态基线
 
@@ -24,9 +24,10 @@
 > **2026-08-24 结论**：pgr 侧三项性能/内存任务已按数据收敛——**1.1 按
 > 阶段 0 实测关闭挂起**（唯一可跨 k 复用的 stage-1 pack 仅占 supermer
 > 6–30%，真大头 stage-2 radix 排序无低成本路径，详见 §1.1）；1.4、1.6
-> 挂起。**当前唯一可选的 pgr 侧任务 = §1.7 supermer 建表内存压缩**
-> （reads 表建表瞬时，13.1 GB 峰值大头），收益需 A/B。anchr 功能完整、
-> 门禁全绿；等真实宏基因组/长读数据或性能痛点出现再推亦可。
+> 挂起。**§1.7 supermer 建表内存压缩已落地**（pgr `cbcd691` + anchr A/B
+> 通过：MG1655 峰值 13.1→10.1 GB、wall 持平、输出字节一致，详见 §1.7）。
+> pgr 侧待办全部收敛；anchr 功能完整、门禁全绿，等真实宏基因组/长读
+> 数据或性能痛点出现再推。
 
 | # | 事项 | 类别 | 优先级 | 状态 | 引用 |
 | --- | --- | --- | --- | --- | --- |
@@ -36,7 +37,7 @@
 | 1.4 | 分块/迭代器式 count API（压缩建表瞬时） | 内存 | P2 | 挂起（`count_keys_chunks` 已接入；内存收益有限） | multik-complexity.md 2026-08-23 晚节 |
 | ~~1.5~~ | ~~`.gzi` 索引生成封装~~ | I/O | — | ✅ 已完成（pgr `aa63388`） | 见 §2 |
 | 1.6 | `KmerTable .pkt` 持久化与 norm 桶表对齐 | 接口 | P3 | 挂起（可选） | references/pgr.md §3.6.3/§3.6.5 |
-| 1.7 | supermer 建表内存压缩（reads 表，13.1 GB 峰值大头） | 内存 | P1 | 待办（pgr 建议方向） | pgr `kmer-incremental-count.md` §6；multik-complexity.md |
+| ~~1.7~~ | ~~supermer 建表内存压缩（reads 表）~~ | 内存 | — | ✅ 已完成（pgr `cbcd691`；anchr A/B：13.1→10.1 GB） | 见 §1.7 |
 
 ### 1.1 计数复用 / 按 k 增量计数（✅ 已按数据关闭，挂起）
 
@@ -133,32 +134,30 @@ supermer vs `--no-supermer` 输出逐字节一致（`8461c998…`）；L1 smoke 
   需求再做。
 - **引用**：`notes/references/pgr.md` §3.6.3/§3.6.5。
 
-### 1.7 supermer 建表内存压缩（reads 表，P1，pgr 建议方向）
+### 1.7 supermer 建表内存压缩（✅ 已完成）
 
-- **背景**：MG1655 all-masters 峰值 13.1 GB，峰值阶段 k=81–128（临时打点
-  实测）：reads 表（supermer 两段）建表瞬时 + 10 条 chain 并发 unitig 表。
-  pgr 1.1 设计稿 §6 明确建议：增量计数关闭后转向 **reads 表建表内存**，
-  收益量级大于 unitig 表方向（后者已 A/B 过：串行化只省 1.8 GB 且 wall
-  翻倍，见 §1.4）。
-- **现状（pgr `finish_records`）**：两处"先全量收集再合并"的双缓冲——
-  a) stage-1 span 记录（per_chunk → records）；b) stage-2 展开
-  （per_block keys+weights → 全局 keys+weights），后随 radix 排序。合并
-  瞬间两份并存（同 `count_keys_chunks` 的 2× 模式）。
-- **方向（候选，均需 A/B）**：
-  a. 所有权式消费：两处合并改"逐块 append 回收"（同 `count_keys_chunks`）
-     ——代码整理，峰值不变，先做；
-  b. 分块计数 + 归并表：每块先 count 去重（reads 有 ~8× 跨 span 冗余，
-     块内去重显著缩表）再 `merge_tables` 归并——内存下降、CPU 增归并
-     （pgr 4c 分析：排序总量不变 + 归并成本 = CPU 净负，需"内存换 CPU"
-     的 A/B 权衡）；
-  c. 有界并发 expand：限制同时存在的 per_block 数——峰值有界、wall 可能
-     增加。
-- **成功标准**：MG1655 all-masters 峰值显著下降（目标 <12 GB，A/B 定）；
-  输出逐字节一致（L1 golden `f566e894…`）；wall 不劣化超 ~10%。
-- **前置**：先打点确认各阶段瞬时占比（`PGR_SUPERMER_TIMING` 已有 stage
-  时间分解；瞬时内存用 `/usr/bin/time -v` 或临时 VmHWM 打点）。
-- **引用**：pgr `notes/design/kmer-incremental-count.md` §6；anchr
-  `notes/benchmarks/multik-complexity.md` 2026-08-23 晚节（峰值阶段定位）。
+**实现（pgr `cbcd691`，2026-08-24）**：supermer 两段计数改"分批打包/展开
++ 块级去重 + 归并"（设计稿 `~/Scripts/pgr/notes/design/supermer-memory.md`，
+参考 FastK 分桶但有界内存模型；先试过 mc 分桶因跨桶重复不可避免而放弃，
+改用分批块 + `merge_tables` 累积）。stage-1 span 记录与 stage-2 keys+
+weights 不再"全量收集再合并"双份并存；`PACK_BATCH` 为内存/CPU 权衡旋钮
+（默认 16）。
+
+**pgr lib 级 A/B**（4 Mb 模拟 reads，k=81，release）：1841 → 1465 MB
+（-20%），CPU +15%（端到端预测 wall +3%）；全库 768 测试通过。
+
+**anchr 端到端 A/B（2026-08-24，决定性验证）**：
+
+| 指标 | 改前 | 改后（`cbcd691`） |
+| :--- | ---: | ---: |
+| MG1655 all-masters 峰值 | 13.1–13.8 GB | **10.1 GiB（10,568,500 kB，-23%）** |
+| MG1655 all-masters wall | ~46–49 s | 46.3 s（持平） |
+| L2 门禁 MG1655 multik 峰值 | 12.6 GB | 10.0 GB |
+| L2 门禁 G37 multik 峰值 | 1.9 GB | 1.7 GB |
+| 输出 | — | 逐字节一致（`90a243…`，L1 golden） |
+
+超出 pgr 预测（11.5–12 GB）且 wall 无劣化；L1/L2 门禁全绿、count/N50/Total
+与基线一致。**pgr 侧待办至此全部收敛**。
 
 ## 2. 已完成（pgr 侧已落地，anchr 已接入，供追溯）
 

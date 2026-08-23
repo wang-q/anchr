@@ -231,6 +231,22 @@ MG1655 all-masters（-p8）：wall **48.3 → 46.1 s（-4.5%）**，输出逐字
 wall 持平（48.3 → 48.8 s，噪声内）、峰值略降（13.76 → 13.34 GB，3%），
 收益不足，回退（该函数占比本来就小，符合 todo 预判）。
 
+## 2026-08-24：supermer 建表内存压缩（pgr 1.7）端到端 A/B
+
+pgr `cbcd691` 把 supermer 两段计数改"分批打包/展开 + 块级去重 + 归并"
+（设计稿 `~/Scripts/pgr/notes/design/supermer-memory.md`）。anchr 端到端
+验证（MG1655 all-masters -p8，release）：
+
+| 指标 | 改前 | 改后 |
+| :--- | ---: | ---: |
+| 峰值 RSS | 13.1–13.8 GB | **10.1 GiB（10,568,500 kB，-23%）** |
+| wall | ~46–49 s | 46.3 s（持平） |
+| 输出 | — | 逐字节一致 `90a243…` |
+
+L2 门禁：MG1655 multik 峰值 12.6 → 10.0 GB、G37 1.9 → 1.7 GB，count/
+N50/Total 与基线一致，0 警告。收益超出 pgr lib 预测（-20% → 端到端
+-23%，wall 无劣化）。
+
 剩余降峰值方向（未做）：限并发建表数（如 2–3 张，需自写信号量，收益
 待测）；pgr 侧压缩 `build_direct_slices` 的 merge+radix 双份缓冲瞬时
 （超出 anchr 范围）。
