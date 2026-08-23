@@ -4,8 +4,9 @@
 > 已完成（供追溯）、明确不做（避免重提）。事实来源为本仓库 notes
 > （`asm-unitig.md` §12、`asm-multik.md`、`benchmarks/multik-complexity.md`、
 > `todo.md`、`project-understanding.md` §8、`references/pgr.md`）与 pgr 仓库
-> （`~/Scripts/pgr`，HEAD = `6a02584` = Cargo.toml 锁定 rev）。状态核对：
-> 2026-08-24（结论：只剩 1.1 值得做且须先设计；1.4/1.6 挂起）。
+> （`~/Scripts/pgr`，HEAD = `82d6bf6` = Cargo.toml 锁定 rev）。状态核对：
+> 2026-08-24（晚：1.1 按 pgr 阶段 0 数据关闭/挂起；1.4/1.6 挂起；可选
+> 下一步 = 1.7 reads 表建表内存）。
 
 ## 0. 依赖与状态基线
 
@@ -20,37 +21,47 @@
 
 ## 1. 待办（pgr 侧需要做的）
 
-> **2026-08-24 结论**：pgr 侧值得动手的只有 **1.1**（性能大头，但复杂，
-> 须先出设计/A/B，勿直接实现）；**1.4、1.6 挂起**（内存/接口优化，不影响
-> anchr 功能）。anchr 当前功能完整、门禁全绿；这些均为锦上添花，等真实
-> 宏基因组/长读数据或性能痛点出现再推亦可。
+> **2026-08-24 结论**：pgr 侧三项性能/内存任务已按数据收敛——**1.1 按
+> 阶段 0 实测关闭挂起**（唯一可跨 k 复用的 stage-1 pack 仅占 supermer
+> 6–30%，真大头 stage-2 radix 排序无低成本路径，详见 §1.1）；1.4、1.6
+> 挂起。**当前唯一可选的 pgr 侧任务 = §1.7 supermer 建表内存压缩**
+> （reads 表建表瞬时，13.1 GB 峰值大头），收益需 A/B。anchr 功能完整、
+> 门禁全绿；等真实宏基因组/长读数据或性能痛点出现再推亦可。
 
 | # | 事项 | 类别 | 优先级 | 状态 | 引用 |
 | --- | --- | --- | --- | --- | --- |
-| 1.1 | 计数复用 / 按 k 增量计数 | 性能（multik 最大头） | P1 | 待办（唯一值得做；先设计/A/B） | multik-complexity.md；asm-multik.md §性能 |
+| 1.1 | 计数复用 / 按 k 增量计数 | 性能（multik 最大头） | P1 | ✅ 已按数据关闭（pgr `82d6bf6` 阶段 0）；挂起 | pgr `kmer-incremental-count.md`；multik-complexity.md |
 | ~~1.2~~ | ~~supermer 质量门控~~ | 语义/性能 | — | ✅ 已完成（pgr `359629f`+`d408920`；anchr 已接入） | 见 §2 |
 | ~~1.3~~ | ~~通用 `(key, u32)` 批量排序 API~~ | 性能 | — | ✅ 已解决（anchr 复用 pgr `radix_sort_bytes_par`，无需 pgr 新 API） | 见 §1.3 |
 | 1.4 | 分块/迭代器式 count API（压缩建表瞬时） | 内存 | P2 | 挂起（`count_keys_chunks` 已接入；内存收益有限） | multik-complexity.md 2026-08-23 晚节 |
 | ~~1.5~~ | ~~`.gzi` 索引生成封装~~ | I/O | — | ✅ 已完成（pgr `aa63388`） | 见 §2 |
 | 1.6 | `KmerTable .pkt` 持久化与 norm 桶表对齐 | 接口 | P3 | 挂起（可选） | references/pgr.md §3.6.3/§3.6.5 |
+| 1.7 | supermer 建表内存压缩（reads 表，13.1 GB 峰值大头） | 内存 | P1 | 待办（pgr 建议方向） | pgr `kmer-incremental-count.md` §6；multik-complexity.md |
 
-### 1.1 计数复用 / 按 k 增量计数（P1）
+### 1.1 计数复用 / 按 k 增量计数（✅ 已按数据关闭，挂起）
 
-- **背景**：`asm multik` 全流程 CPU 中 supermer ~19% + radix ~17%（合计 ~36%），
-  且每个 k 都全量重排——reads 数据固定，k 递增，但 minimizer/supermer 提取
-  每轮重做。metaMDBG 是"一次提取 minimizer、每轮只滑窗"，O(minimizer 数)
-  与 k 无关。
-- **方向**（需 pgr 侧架构级支持或 anchr 内计数复用）：
-  a. reads 表按 k 递增的增量计数（复用上一 k 的 supermer/minimizer 提取）；
-  b. unitig 表（`build_direct_slices`）在 unitigs 未变时复用。
-- **约束**：必须保持字节级确定性（L1 smoke golden `f566e894…`）；实现复杂，
-  需要先出设计再动。
-- **建议路径（2026-08-24）**：先出设计（增量计数如何保持字节级一致）+
-  小原型 A/B（如 k=31→41 增量 vs 全量），确认 lib 级收益能兑现到 multik
-  **端到端**（历史教训：supermer lib -32% 未完全兑现到 anchr 全流程）后，
-  再决定投入。勿直接开写。
-- **引用**：`notes/benchmarks/multik-complexity.md` 2026-08-23 节（剩余优化
-  方向 1）与 `notes/todo.md` §待验证。
+**pgr 侧（`82d6bf6`，2026-08-24）**：出设计稿
+`~/Scripts/pgr/notes/design/kmer-incremental-count.md` + 阶段 0 成本分布
+实测（`examples/supermer_stages.rs`，MG1655 20× 模拟 reads + Lambda 真实
+reads），结论：
+
+- **4a minimizer 提取复用（关闭）**：唯一可跨 k 复用的 stage-1 pack 只占
+  supermer 的 6–30%（MG1655 k≥41 仅 6–10%），低于 10% 决策门槛；预存
+  mval/flip 还会给 13.1 GB 峰值加数 GB，排除。
+- **4b unitig 表复用（关闭）**：每轮 unitigs 必变（append carried +
+  bridge_filter/recompact/prune），整表复用命中率趋近零。
+- **真大头 = stage-2 radix 排序（k≥61 占 70%+）**：emitted 8.15M vs
+  unique 990k 有 ~8× 跨 span 冗余，但分块排序去重净收益为负、hash 聚合
+  内存不可接受（历史 per-chunk HashMap 5.3 GB 峰值教训）——无低成本路径，
+  radix 已线性最优。
+- **结论**：增量计数与 unitig 表复用均按数据/逻辑关闭，1.1 挂起；等真实
+  宏基因组/长读数据或新架构思路再评估。pgr 建议转向 **reads 表建表内存**
+  （supermer 建表瞬时，13.1 GB 峰值大头，与 §1.4 同方向）。
+- **附带修复**：`m ≥ 17` 时 `pack_run` 的 u32 移位溢出 panic → m 校验收紧
+  为 `2..=min(16, k-1)`；anchr `--supermer-m` 超限现在友好报错（已验证，
+  默认 `minimizer_len ≤ 12` 不受影响）。
+- **引用**：pgr `notes/design/kmer-incremental-count.md`；anchr
+  `notes/benchmarks/multik-complexity.md` 2026-08-23 节。
 
 ### 1.2 supermer 质量门控（✅ 已完成）
 
@@ -122,6 +133,33 @@ supermer vs `--no-supermer` 输出逐字节一致（`8461c998…`）；L1 smoke 
   需求再做。
 - **引用**：`notes/references/pgr.md` §3.6.3/§3.6.5。
 
+### 1.7 supermer 建表内存压缩（reads 表，P1，pgr 建议方向）
+
+- **背景**：MG1655 all-masters 峰值 13.1 GB，峰值阶段 k=81–128（临时打点
+  实测）：reads 表（supermer 两段）建表瞬时 + 10 条 chain 并发 unitig 表。
+  pgr 1.1 设计稿 §6 明确建议：增量计数关闭后转向 **reads 表建表内存**，
+  收益量级大于 unitig 表方向（后者已 A/B 过：串行化只省 1.8 GB 且 wall
+  翻倍，见 §1.4）。
+- **现状（pgr `finish_records`）**：两处"先全量收集再合并"的双缓冲——
+  a) stage-1 span 记录（per_chunk → records）；b) stage-2 展开
+  （per_block keys+weights → 全局 keys+weights），后随 radix 排序。合并
+  瞬间两份并存（同 `count_keys_chunks` 的 2× 模式）。
+- **方向（候选，均需 A/B）**：
+  a. 所有权式消费：两处合并改"逐块 append 回收"（同 `count_keys_chunks`）
+     ——代码整理，峰值不变，先做；
+  b. 分块计数 + 归并表：每块先 count 去重（reads 有 ~8× 跨 span 冗余，
+     块内去重显著缩表）再 `merge_tables` 归并——内存下降、CPU 增归并
+     （pgr 4c 分析：排序总量不变 + 归并成本 = CPU 净负，需"内存换 CPU"
+     的 A/B 权衡）；
+  c. 有界并发 expand：限制同时存在的 per_block 数——峰值有界、wall 可能
+     增加。
+- **成功标准**：MG1655 all-masters 峰值显著下降（目标 <12 GB，A/B 定）；
+  输出逐字节一致（L1 golden `f566e894…`）；wall 不劣化超 ~10%。
+- **前置**：先打点确认各阶段瞬时占比（`PGR_SUPERMER_TIMING` 已有 stage
+  时间分解；瞬时内存用 `/usr/bin/time -v` 或临时 VmHWM 打点）。
+- **引用**：pgr `notes/design/kmer-incremental-count.md` §6；anchr
+  `notes/benchmarks/multik-complexity.md` 2026-08-23 晚节（峰值阶段定位）。
+
 ## 2. 已完成（pgr 侧已落地，anchr 已接入，供追溯）
 
 - **supermer 两段计数**（pgr `769f82f`，2026-08-14）：FastK 式
@@ -156,6 +194,10 @@ supermer vs `--no-supermer` 输出逐字节一致（`8461c998…`）；L1 smoke 
   `count_keys_chunks` 已接入 `build_direct_slices`（合并循环移交 pgr）。
   两者内存均与手动合并相同（峰值 2n 不变）；真正免合并的迭代器式计数仍
   是 §1.4 的核心待办。
+- **1.1 设计稿 + 阶段 0 实测**（pgr `82d6bf6`，2026-08-24）：
+  `kmer-incremental-count.md` + `examples/supermer_stages.rs`；4a/4b 按
+  数据关闭，1.1 挂起（详见 §1.1）；附带 m 校验收紧为 `2..=min(16,k-1)`
+  （修 `m≥17` 的 u32 溢出 panic）。
 - **fq/asm 迁移**（阶段 1-4，2026-08-15 销账）：pgr 移除 fq/asm/sam 命令，
   anchr 承接业务层；`sam to-rg`/`ihist` 已在 anchr（`src/cmd/sam/`、
   `libs/fmt/sam.rs`），模板 `2_insert_size` 已改用 `anchr asm` 链。
