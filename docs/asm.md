@@ -73,7 +73,7 @@ work fine (BCALM semantics).
     anchr asm contig pe.cor.fa -o unitigs_K31.fasta --kmer 31
     ```
 
-2.  **Assemble from paired-end reads (anchr 2_insert_size step)**:
+2.  **Assemble from paired-end reads (legacy `2_insert_size` workflow)**:
     ```bash
     anchr asm contig R1.fq.gz R2.fq.gz -o contigs.fasta
     ```
@@ -103,8 +103,8 @@ scan order.
 This is the strict graph-compression counterpart of
 [`anchr asm contig`](#contig), whose seeded contig mode keeps extending
 through weak branches (tadpole-compatible). Unitigs are best suited to
-high-coverage or error-corrected input, such as the anchr `unitigs` step's
-`pe.cor.fa`.
+high-coverage or error-corrected input, such as `pe.cor.fa` from the legacy
+`anchr unitigs` workflow (now assembled with `asm unitig` or `asm multik`).
 
 ```bash
 anchr asm unitig [OPTIONS] <infiles>...
@@ -154,7 +154,7 @@ odd number of records work fine.
 
 ### Examples
 
-1.  **Assemble unitigs from corrected reads (anchr unitigs step)**:
+1.  **Assemble unitigs from corrected reads**:
     ```bash
     anchr asm unitig pe.cor.fa -o unitigs_K31.fasta --kmer 31
     ```
@@ -286,19 +286,19 @@ anchr asm map [OPTIONS] <ref.fa> <reads.fq...>
 
 ### Examples
 
-1.  **Map reads back to an assembly (anchr anchors step)**:
+1.  **Map reads back to an assembly (legacy anchors workflow)**:
     ```bash
     anchr asm map UT.fasta R1.fq.gz R2.fq.gz \
         --outm mapped.sam --outu unmapped.sam
     ```
 
-2.  **Derive per-base coverage from the mapped SAM (anchr anchors step)**:
+2.  **Derive per-base coverage from the mapped SAM (legacy anchors workflow)**:
     ```bash
     pgr sam to-rg mapped.sam | pgr rg coverage stdin -m 2 -o cov.json
     ```
 
-3.  **Map paired reads and estimate the insert size (anchr 2_insert_size
-    step)**:
+3.  **Map paired reads and estimate the insert size (legacy
+    `2_insert_size` workflow)**:
     ```bash
     anchr asm map UT.fasta R1.fq.gz R2.fq.gz --paired \
         --outm mapped.sam --outu unmapped.sam --max-reads 1000000
@@ -581,7 +581,9 @@ Runs the full OLC pipeline in memory: for every k in `--kmer` the reads are
 assembled into maximal unitigs (`anchr asm unitig` semantics), all unitigs are
 pooled as pseudo-reads, exact overlaps are found (`anchr asm ovlp`), layouts
 are built greedily (`anchr asm layout`), and each layout is stitched into a
-consensus contig (`anchr asm cns`). See `notes/design/asm-olc.md`.
+consensus contig (`anchr asm cns`). With `--unitigs`, already-assembled
+unitig/contig files are used directly and the per-k assembly stage is skipped.
+See `notes/design/asm-olc.md`.
 
 Unitigs are named `k<k>:unitig_<id>` so the per-k sets stay distinguishable
 and reproducible. Overlaps are exact (error-free unitigs), layouts stop at
@@ -608,6 +610,10 @@ anchr asm olc [OPTIONS] <infiles>...
 *   `--min-overlap <int>`: Minimum accepted overlap length in bases (default
     34).
 *   `--min-contig-len <int>`: Minimum output contig length (default 500).
+*   `--unitigs`: Treat inputs as already-assembled unitigs/contigs, one FASTA
+    file per sample or coverage set. Skips S0 unitig assembly; `--kmer` and
+    `--min-count-seed` are ignored in this mode. Do not concatenate separate
+    sets into one file because the source file name is used as the group tag.
 *   `--keep-dir <dir>`: Write the intermediate unitigs/ovlp/layout files
     for debugging and inspection (the names there omit the `stem:` prefix
     the standalone ovlp/layout/cns commands derive, so the files are not
@@ -636,4 +642,9 @@ anchr asm olc [OPTIONS] <infiles>...
 3.  **Assemble from a list of files**:
     ```bash
     anchr asm olc files.list -o contigs.fa --kmer 21,51,81 --list-files
+    ```
+
+4.  **Merge pre-assembled unitig sets without reassembling reads**:
+    ```bash
+    anchr asm olc k40.fa k80.fa -o contigs.fa --unitigs
     ```

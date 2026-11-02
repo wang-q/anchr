@@ -1,33 +1,54 @@
 # Change Log
 
-## Unreleased - ReleaseDate
+## Unreleased - 2026-11-02
 
-* Add `anchr dazzname`
-* Add `anchr show2ovlp`
-* Add `anchr overlap`
-* Add `anchr overlap2`
-* Add `anchr orient`
-* Add `anchr contained`
-* Add `anchr merge`
-* Move the `ovlpr` subcommands from `intspan` to this crate
-    * `anchr covered`
-    * `anchr paf2ovlp`
-    * `anchr restrict`
+This entry summarizes the unreleased development after `v0.3.18`. No new tag
+has been created yet, so the crate version remains `0.3.18` until release
+metadata is updated.
 
-* `anchr template`
-    * Place scripts to `0_script/`
-    * Place markdowns to `9_markdown/`
-    * Replace manual `printf` with `rgr md` to create markdown files
-    * Add `1_repetitive.sh`
-    * Remove platanus
-    * Remove `2_kat.sh`
-    * Use `hnsm` instead of `faops`
-    * Use `rgr md` instead of `mlr`
+### Added
 
-* Unfinished
-    * `dazz cover`
-    * `dazz group`
-    * `dazz layout`
+* Added the `fq` command group for qc, adapter cleaning, filtering, overlap
+  merging, error correction, normalization, sampling, splitting, extraction,
+  and quality trimming.
+* Added the `asm` command group with `contig`, `unitig`, `multik`, `ovlp`,
+  `layout`, `cns`, `olc`, `extend`, `anchor`, and `map`.
+* Added multi-k iterative assembly with cross-round junction validation,
+  progressive abundance filtering, bubble handling, and chimeric-join defense.
+* Added unitig-level OLC assembly with exact overlaps, contained-unit removal,
+  cross-sample chimeric validation, and a direct `--unitigs` merge mode.
+* Added read-backed anchor selection, contig-end extension, and perfect-match
+  paired-read mapping with SAM/TLEN output.
+* Added FastQC-compatible `fq qc` output and BBTools-compatible golden tests.
+* Added Rust replacements for ENA metadata and download-manifest generation.
+* Added layered assembly gates: byte-level smoke, count/N50/RSS trends, and
+  full-chain QUAST validation with zero misassemblies as a hard requirement.
+
+### Changed
+
+* Moved FASTQ and assembly business logic into `anchr` while retaining format
+  I/O, quality encoding, k-mer, PAF, and other base layers in `pgr`.
+* Raised the supported k-mer limit to 256 and added long-k counting paths.
+* Made DFA-state unitig traversal and super-mer counting the default paths.
+* Reworked `multik` scheduling for one-count-per-k all-master runs and reduced
+  peak memory for the model-organism gates.
+* Updated workflow templates to prefer `fq`, `asm multik`, and unitig OLC over
+  BBTools, dazzler, bcalm, and other legacy stages.
+
+### Removed
+
+* Removed the legacy dazzler-oriented commands `contained`, `dazzname`,
+  `merge`, `overlap`, `orient`, `show2ovlp`, `paf2ovlp`, `restrict`,
+  `covered`, `anchors`, and `unitigs`.
+* Removed obsolete external dependencies and Rust crates with no remaining
+  callers.
+
+### Validation
+
+* `cargo test -- --test-threads=1`, `cargo fmt --all -- --check`, and
+  `cargo clippy -- -D warnings` pass on the current development tree.
+* Current full-chain gates for G37, MG1655, and DH5alpha report zero
+  misassemblies. See `scripts/asm_gate.md` for baselines and reproduction.
 
 ## 0.3.18 - 2022-04-21
 

@@ -4,13 +4,14 @@
 > 已完成（供追溯）、明确不做（避免重提）。事实来源为本仓库 notes
 > （`asm-unitig.md` §12、`asm-multik.md`、`benchmarks/multik-complexity.md`、
 > `todo.md`、`project-understanding.md` §8、`references/pgr.md`）与 pgr 仓库
-> （`~/Scripts/pgr`，HEAD = `cbcd691` = Cargo.toml 锁定 rev）。状态核对：
-> 2026-08-24（1.7 落地 + L3 三数据集 0 mis 验收；pgr 侧任务全部收敛）。
+> （`~/Scripts/pgr`；Cargo.toml 固定 `cbcd691`，本地 2026-11-02 HEAD
+> `de9db57` 仅追加帮助文本/文档）。状态核对：2026-11-02（1.2/1.7 均已完成
+> 并由 anchr 接入，L3 三数据集 0 mis；pgr 侧待办收敛）。
 
 ## 0. 依赖与状态基线
 
 - Cargo.toml 锁定 `pgr = { git, rev = "cbcd691b4933ddf8ffdca132f4906a342eb40ac2" }`
-  （即 pgr 当前 HEAD）；本地开发经 `.cargo/config.toml`
+  （已完成 1.2/1.7 的功能基线）；本地开发经 `.cargo/config.toml`
   `[patch."https://github.com/wang-q/pgr"] pgr = { path = "../pgr" }` 覆盖。
 - 分层边界：基础层（fmt/qual/pairs/kmer/paf/io/ds/loc/sys/bgzf/par）归 pgr，
   业务层（fq/asm 命令与算法）归 anchr；`qual`/`pairs` 明确留 pgr。

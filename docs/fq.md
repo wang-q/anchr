@@ -532,7 +532,7 @@ anchr fq trim-qual [OPTIONS] <infiles>...
 ## merge
 
 Merges overlapping paired-end reads into single reads, reproducing the
-BBTools `bbmerge.sh` / `bbmerge-auto.sh` overlap pipeline (anchr merge phase
+BBTools `bbmerge.sh` / `bbmerge-auto.sh` overlap pipeline (legacy merge phase
 4): joining pairs are written to the output and unmerged pairs to `--outu`.
 For overlap-based error correction without joining, see
 [`anchr fq ec-overlap`](#ec-overlap). `--extend2` with `--rem` reproduces the
@@ -597,7 +597,7 @@ Error-corrects reads through the k-mer graph (reassemble mode), reproducing
 the BBTools `tadpole.sh ecc` behavior: k-mers are counted with a quality gate
 (`--min-prob`), per-read errors are detected from k-mer depth transitions and
 corrected by local reassembly, and reads can be discarded with the
-`tossjunk` / `tossdepth` / `tossuncorrectable` flags (anchr merge phase 3).
+`tossjunk` / `tossdepth` / `tossuncorrectable` flags (legacy merge phase 3).
 This is the k-mer-graph counterpart of [`anchr fq ec-overlap`](#ec-overlap),
 which corrects paired reads from their overlap instead.
 
@@ -623,7 +623,7 @@ anchr fq ec-kmer [OPTIONS] <infiles>...
 
 ### Examples
 
-1.  **Error-correct with tadpole defaults (anchr merge phase 3)**:
+1.  **Error-correct with tadpole defaults (legacy merge phase 3)**:
     ```bash
     anchr fq ec-kmer in.fq.gz -o ecct.fq.gz --toss-junk --toss-depth 2 \
         --toss-uncorrectable
@@ -640,7 +640,7 @@ anchr fq ec-kmer [OPTIONS] <infiles>...
 
 Error-corrects paired-end reads using the evidence of their overlapping
 region, without joining the pair, reproducing the BBTools
-`bbmerge.sh ... ecco` mode (anchr merge phase 1). It is the overlap-based
+`bbmerge.sh ... ecco` mode (legacy merge phase 1). It is the overlap-based
 counterpart of [`anchr fq ec-kmer`](#ec-kmer): this command needs paired reads
 with a true overlap, while `ec-kmer` corrects from the k-mer graph.
 

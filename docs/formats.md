@@ -1,6 +1,11 @@
 # File formats
 
-## .ovlp.tsv
+## .ovlp.tsv (legacy)
+
+The current `anchr asm ovlp` stage emits PAF. `anchr asm olc` uses the same
+PAF representation internally and writes it with `--keep-dir`. This section is
+retained for historical dazzler/`ovlpr` files and for records produced by older
+`anchr` releases.
 
 A TAB-delimited file for pairwise overlaps.
 

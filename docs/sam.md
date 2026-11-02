@@ -40,8 +40,8 @@ anchr sam ihist [OPTIONS] <infile>
 
 ### Examples
 
-1.  **Insert-size histogram from a paired mapping (anchr 2_insert_size
-    step)**:
+1.  **Insert-size histogram from a paired mapping (legacy
+    `2_insert_size` workflow)**:
     ```bash
     anchr asm map UT.fasta R1.fq.gz R2.fq.gz --paired \
         --outm mapped.sam --outu unmapped.sam --max-reads 1000000
@@ -84,7 +84,7 @@ anchr sam to-rg [OPTIONS] <infile>
     anchr sam to-rg mapped.sam > mapped.rg
     ```
 
-2.  **Derive per-base coverage from an `asm map` SAM (anchr anchors step)**:
+2.  **Derive per-base coverage from an `asm map` SAM (legacy anchors workflow)**:
     ```bash
     anchr asm map UT.fasta R1.fq.gz R2.fq.gz --outm mapped.sam --outu unmapped.sam
     anchr sam to-rg mapped.sam | pgr rg coverage stdin -m 2 -o cov.json

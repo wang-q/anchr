@@ -2,7 +2,8 @@
 
 > 整理于 2026-08-13，fq/asm 迁移（`notes/design/fq-asm-migrate.md`）完成后；
 > 2026-08-24 更新（multik 性能/内存收敛、pgr 侧任务收敛、L3 三数据集
-> 0 mis 验收、QUAST 口径落地）。
+> 0 mis 验收、QUAST 口径落地）；2026-11-02 更新（命令清单、当前阶段、
+> 风险与技术债、用户文档同步）。
 > 本文是项目整体理解（架构、命令模块、核心库、现状评估、设计模式），
 > 含各文档的索引与定位，需要时查阅。
 
@@ -35,9 +36,10 @@ PAF 解析等基础层来自 **pgr** crate（`pgr::libs::*`）；anchr 负责 re
 ### 2.1 双层结构
 
 - **`src/cmd/`**：命令壳。每个命令 `make_subcommand()`（clap 定义）+
-  `execute()`（参数解析 → 调用 libs → 输出）。顶层命令平铺
-  （`anchors`/`contained`/…），fq/asm 按子命令组组织（`cmd/fq/`、`cmd/asm/`）；
-- **`src/libs/`**：业务逻辑（`asm/`、`olc/`、`fq/`、`map.rs`、`overlap.rs`），
+  `execute()`（参数解析 → 调用 libs → 输出）。顶层命令为 `asm`/`dep`/
+  `ena`/`fq`/`mergeread`/`quorum`/`sam`/`template`/`trim`，fq/asm 按子命令组
+  组织（`cmd/fq/`、`cmd/asm/`）；
+- **`src/libs/`**：业务逻辑（`asm/`、`olc/`、`fq/`、`qc/`、`map.rs`、`ena.rs`），
   与 pgr 的 libs 风格一致（复杂逻辑进 libs，命令壳保持薄）。
 - **`src/utils.rs`**：项目内共享工具（`read_fasta`、`write_lines`、`ucfirst` 等），
   `pub mod utils` 导出。
@@ -52,7 +54,8 @@ let app = Command::new("anchr")...;
 match app.get_matches().subcommand() {
     Some(("fq", sub)) => cmd::fq::execute(sub)?,
     Some(("asm", sub)) => cmd::asm::execute(sub)?,
-    Some(("overlap", sub)) => cmd::overlap::execute(sub)?,
+    Some(("sam", sub)) => cmd::sam::execute(sub)?,
+    Some(("template", sub)) => cmd::template::execute(sub)?,
     ...
 }
 ```
@@ -71,28 +74,33 @@ match app.get_matches().subcommand() {
   `path-clean` 外部 crate，迁移后源码不再使用，已移除（2026-08-24）。
 - 曾用 `bio`/`intspan` 外部 crate，已移除：序列 I/O 用 `pgr::libs::fmt`，
   区间用 `pgr::libs::ds::IntSpan`，分层覆盖改用 `pgr::libs::runlist`
-  （`covered` 命令及 `covered_benchmark` 已废弃，覆盖基准在 pgr 侧）。
+  （`covered` 命令已废弃，覆盖基准在 pgr 侧）。
 
 ### 2.4 构建配置
 
 - `Cargo.toml`：`publish = false`；release `lto = true`；
-  `[[bench]]` 2 个（`fq_assemble_benchmark`、`asm_map_benchmark`，
+  `[[bench]]` 5 个（`fq_assemble_benchmark`、`asm_map_benchmark`、
+  `multik_benchmark`、`fq_norm_benchmark`、`fq_merge_trim_benchmark`，
   criterion + rand dev 依赖）；
 - `rust-toolchain.toml`：stable + rustfmt/clippy/rust-src；
 - CI：`.github/workflows/`（build/codecov/publish；publish 用 zigbuild 交叉编译）。
 
 ## 3. 命令模块全景
 
-### 3.1 顶层流程命令（Overlaps / Assembling）
+### 3.1 顶层命令
 
 | 分组 | 命令 | 说明 |
 | :--- | :--- | :--- |
+| Read/assembly | `fq` / `asm` | 16 个 reads 处理子命令 / 10 个组装与 map 子命令 |
 | Dependence | `dep check/install` | 依赖检查 |
 | Download | `ena meta/manifest` | ENA 元数据抓取（JSON）/ 下载清单（tsv/ftp/md5/ascp） |
-| Overlaps | — | 已全部废弃：`contained`/`dazzname` 于 2026-08-15 删除（现代 OLC 用 `asm ovlp/layout/cns`） |
-| Assembling | `trim`/`quorum`/`mergeread`/`template` | 流程原语与模板编排 |
+| SAM | `sam ihist/to-rg` | 插入片段直方图 / SAM 区间提取 |
+| Assembling | `trim`/`quorum`/`mergeread`/`template` | 兼容流程原语与模板编排 |
 
-### 3.2 `fq` 命令组（15 个，随迁自 pgr）
+旧 dazzler/orient/overlap 顶层命令已于 2026-08-15 删除，现代 OLC 使用
+`asm ovlp/layout/cns` 或封装命令 `asm olc`。
+
+### 3.2 `fq` 命令组（16 个，随迁自 pgr）
 
 | 命令 | BBTools 对照 | 说明 |
 | :--- | :--- | :--- |
@@ -104,10 +112,11 @@ match app.get_matches().subcommand() {
 | `merge` / `ec-overlap` | bbmerge | 双端 overlap 合并 / 纠错（ecco） |
 | `ec-kmer` / `extend` | tadpole | k-mer 重装纠错 / 沿图延伸 |
 | `norm` | bbnorm | 按 k-mer 深度过滤 |
+| `qc` | FastQC | reads 统计、质量、重复与过表达序列 |
 | `range` | — | 按名字/区间提取（.loc 索引） |
 | `trim-qual` | sickle/cutadapt | 质量修剪（滑窗/Mott） |
 
-### 3.3 `asm` 命令组（7 个，随迁自 pgr）
+### 3.3 `asm` 命令组（10 个，随迁自 pgr）
 
 | 命令 | 对照 | 说明 |
 | :--- | :--- | :--- |
@@ -115,6 +124,8 @@ match app.get_matches().subcommand() {
 | `multik` | metaMDBG | multi-k 迭代组装（unitig 图跨轮验证，无 N 核心方向，见 `design/asm-multik.md`） |
 | `ovlp` / `layout` / `cns` | OLC 三段 | 精确 overlap → 布局 → 一致序列 |
 | `olc` | — | 多 k unitig + OLC 组合流水线 |
+| `extend` | megahit local assembly | 沿 read 支持的 k-mer 图延伸 contig 端 |
+| `anchor` | legacy anchors flow | reads 回贴 + 覆盖过滤，提取可靠锚区 |
 | `map` | bbmap perfectmode | reads 回帖（完美匹配） |
 
 ## 4. 核心库层详解
@@ -187,7 +198,7 @@ dazzler 流水线（overlap/orient/merge 及外部 LAshow/daligner）也已废�
 
 ### 6.1 已完成的（成熟）
 
-- fq/asm 从 pgr 迁移完成（阶段 1-4）：25 命令 + 业务 libs + 21 测试文件
+- fq/asm 从 pgr 迁移完成（阶段 1-4）：26 命令 + 业务 libs + 26 个 CLI 测试文件
   + golden 数据；双轨核对 22/22 逐字节一致（`scripts/verify-migrate.sh`）；
 - pgr 依赖规范化：git rev 锁定 + 本地 patch + `.cargo/config.toml`；
 - `bio`/`intspan` 外部依赖移除，改用 pgr 基础层（含 Coverage→runlist 迁移，
@@ -204,19 +215,27 @@ dazzler 流水线（overlap/orient/merge 及外部 LAshow/daligner）也已废�
   consensus 一致率，G37 MR 链 28.0 vs reference 217.8/100kbp，证明 mm
   大头是真实参考差异）。
 
-### 6.2 进行中的（活跃开发）
+### 6.2 当前阶段（2026-11-02）
 
-- 染色体级流程编排（templates 模板链的替换与验证）；
+- `main` 工作区干净并与 `origin/main` 同步，最后一次提交为 2026-08-24；
+  当前没有进行中的代码分支；
+- 核心迁移、multik 性能收敛、L1/L2/L3 质量门禁已经完成，三套模型细菌
+  全链均为 0 mis；
+- 当前主要工作是等待真实宏基因组/长读数据，验证 tip/weak-link、OLC
+  端到端、anchor 补洞与覆盖度相关参数，而非继续扩展已完成的迁移；
+- 2026-11-02 本机复验：447 个测试通过，fmt/clippy 通过，G37 L1 smoke
+  与 golden 逐字节一致。
 
-### 6.3 待补全的（TODO / 设计阶段）
+### 6.3 待补全的（TODO / 数据验证）
 
-- ~~迁移收尾~~（2026-08-15 销账：`fq-asm-migrate.md` 已标注"阶段 1-4 均已
-  落地"（阶段 4 走"只写文档"路线，pgr 代码保留）、todo/索引已同步）；
-- ~~既有 warning 清理~~（`Overlap` dead_code、`refine` 未读字段等——
-  clippy `-D warnings` 已全绿，2026-08-24 确认）；
-- ~~部分流程命令（`dep`/`ena`/`template` 链）的外部工具版本核对~~
-  （2026-08-15 完成：现代依赖清单见 §7.1，`check_dep.sh` 已更新，必需项
-  全在位、已替代工具标注 legacy）。
+- `asm olc --anchor-reads`：把读回贴、覆盖过滤和区间提取封装进 OLC，
+  等待真实宏基因组数据决定默认开关；
+- 真实宏基因组/长读验证：multik 防嵌合保守策略、`asm olc` 四命令端到端、
+  anchor 补洞、SAM 内存化与 `--parallel` 扩展性；
+- `fq merge` 嵌合 reads、OLC 列投票和 unitig 层剪 tip 继续等待数据或
+  更明确的覆盖度证据；
+- 新版本发布前同步 `Cargo.toml`、README、CHANGELOG、文档命令清单和 CI
+  门禁。
 
 ### 6.4 不做 / 不适合做的
 
@@ -264,13 +283,17 @@ dazzler 流水线（overlap/orient/merge 及外部 LAshow/daligner）也已废�
 
 1. **pgr rev 漂移**：pgr 基础 API 演进需显式 bump rev 并重跑
    `scripts/verify-migrate.sh`；本地 patch 掩盖了"发布版与本地版"差异，
-   发布前需确认 patch 未影响构建；
-2. **双轨遗留**：pgr 删除后部分笔记/索引仍引用旧路径（anchr 副本待同步）；
+   发布前需确认 patch 未影响构建。2026-11-02 本地 pgr 比固定 rev 多一个
+   本地提交，但该提交目前只改帮助文本和文档；
+2. **文档漂移**：README/CHANGELOG 曾停留在 dazzler 命令时代，现已在
+   2026-11-02 同步；后续命令或发行信息变化时必须同步更新；
 3. **外部工具依赖**：流程命令依赖外部工具（bwa/picard/quast 等），CI/
    容器环境需预装；测试中缺失时跳过（可能掩盖回归）；
 4. **`fq range` BGZF 路径**：`.gzi` 索引生成未封装 CLI，属基础层缺口；
-5. **既有 warning**：8 处 dead_code 等（迁移代码带入 + 原有），clippy
-   `-D warnings` 前需清理。
+5. **CI 门禁不完整**：当前 GitHub build workflow 只跑 build/test，尚未
+   执行 `cargo fmt --check` 与 `cargo clippy -- -D warnings`；
+6. **发布态落后**：最新 tag 仍为 `v0.3.18`，而 `main` 已包含大量未发版
+   功能，发布前必须统一版本号和用户文档。
 
 ## 9. 主题链路索引（按技术线，跨目录）
 
@@ -284,7 +307,7 @@ dazzler 流水线（overlap/orient/merge 及外部 LAshow/daligner）也已废�
   `notes/design/fq-merge-replace.md`、`notes/references/bbtools.md`；
 - **Overlap 工具**：`contained`/`dazzname` 已删除（2026-08-15，见
   `notes/design/asm-olc.md` §15）；`covered` 命令已废弃（pgr
-  runlist 替代）；基准 `benches/covered_benchmark.rs`。
+  runlist 替代）；现代重叠结果使用 `asm ovlp` 的 PAF。
 
 ## 10. 设计笔记索引（notes/design/）
 
@@ -301,7 +324,7 @@ dazzler 流水线（overlap/orient/merge 及外部 LAshow/daligner）也已废�
 | `asm-multik.md` | multi-k 迭代组装（unitig 图跨轮验证，借鉴 metaMDBG；无 N 染色体核心方向；§9 防 misassembly（bridge_filter/split_by_bridge）、§10 metaMDBG 对比，2026-08-15 并入） |
 | `fq-validation.md` | fq 前处理验证计划（2026-08-15：与老流程 reads 准备阶段逐一对账 + P0-P5 行动计划） |
 | `fq-qc.md` | 自有 QC 方案设计（FastQC/Falco 双参考，M1-M4 里程碑；`fq qc` 命令） |
-| `pgr-tasks.md` | pgr 侧待办清单（anchr 视角：已完成/挂起/明确不做 + 1.7 内存压缩 A/B，2026-08-23 新增） |
+| `pgr-tasks.md` | pgr 侧待办清单（anchr 视角：已完成/挂起/明确不做；1.2 FASTQ 质量门控与 1.7 内存优化均已完成并由 anchr 接入，2026-11-02 复核） |
 
 ## 11. 外部工具参考索引（notes/references/）
 
